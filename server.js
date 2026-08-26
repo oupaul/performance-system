@@ -6,6 +6,7 @@ const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -20,9 +21,20 @@ dirs.forEach(dir => {
 const db = new Database('./db/performance.db');
 initDatabase();
 
+// Session secret：優先使用環境變數 SESSION_SECRET；否則自動產生一組隨機值並存放於
+// db/.session-secret（該目錄已被 .gitignore 排除），確保不會寫死在原始碼或被上傳。
+function getOrCreateSessionSecret() {
+    if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+    const secretPath = path.join(__dirname, 'db', '.session-secret');
+    if (fs.existsSync(secretPath)) return fs.readFileSync(secretPath, 'utf8').trim();
+    const secret = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretPath, secret, { mode: 0o600 });
+    return secret;
+}
+
 // Session 設定
 app.use(session({
-    secret: 'REDACTED-SESSION-SECRET',
+    secret: getOrCreateSessionSecret(),
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -199,17 +211,20 @@ function initDatabase() {
     defaultComplexityWeights.forEach(w => insertComplexityWeight.run(...w));
 
     // 初始化預設管理員帳號（如果不存在）
+    // 密碼優先使用環境變數 ADMIN_PASSWORD；否則自動產生隨機密碼並印在日誌中，
+    // 避免所有部署共用同一組寫死在原始碼裡的預設密碼。
     const defaultAdmin = {
         username: 'admin',
-        password: 'REDACTED-PASSWORD' // 預設密碼，首次登入後請修改
+        password: process.env.ADMIN_PASSWORD || crypto.randomBytes(6).toString('hex')
     };
-    
+
     const existingAdmin = db.prepare('SELECT id FROM admins WHERE username = ?').get(defaultAdmin.username);
     if (!existingAdmin) {
         const passwordHash = bcrypt.hashSync(defaultAdmin.password, 10);
         db.prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)')
           .run(defaultAdmin.username, passwordHash);
         console.log(`預設管理員帳號已建立: ${defaultAdmin.username} / ${defaultAdmin.password}`);
+        console.log('⚠️  請立即登入並修改密碼！');
     }
 }
 
