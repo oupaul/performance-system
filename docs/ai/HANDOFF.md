@@ -1,7 +1,7 @@
 # HANDOFF（目前狀態，每次覆寫成最新）
 
 ## 更新時間 / 使用工具
-2026-12-26 12:24 / Claude Code
+2026-12-26 12:29 / Claude Code
 
 ## 系統概況
 維護記錄單績效評比系統：上傳工單 Excel → 單筆複雜度評分 → 工程師績效排名與獎金分配比例。
@@ -10,10 +10,10 @@
 - 佈署：Ubuntu + systemd（`deploy.sh`、`update.sh`、`backup.sh`、`restore.sh`）
 
 ## 目前目標
-安全性檢查與版面重做（已完成，待合併與佈署）。
+安全性檢查與版面重做（已合併到 `master` 並推上 GitHub，待佈署）。
 
 ## 已完成
-分支 `security-and-ui-refresh`：
+已在 `master`（commit `c6488f7`）：
 - XSS：前端一律跳脫 + CSP 禁止行內腳本
 - 登入失敗限制、登入後換發 session、改密碼登出其他裝置、CSRF 自訂標頭
 - 上傳限 `.xlsx` / 10 MB、輸入驗證、不回傳內部錯誤、資料庫與備份僅擁有者可讀
@@ -26,7 +26,7 @@
 無。
 
 ## 下一步（依優先順序）
-1. 合併分支到 `master` 並推送，伺服器執行 `./update.sh`，以真實資料驗收
+1. 伺服器執行 `./update.sh`，以真實資料驗收
 2. 佈署 HTTPS 反向代理，設定 `COOKIE_SECURE=1`、`TRUST_PROXY=1`
 3. 修正：重算舊批次後它會變成「最新批次」（`server.js` 的 `calculatePerformance` 與 `/api/latest-batch`）
 4. Excel 公式／富文字儲存格會被讀成 `[object Object]`（`/api/upload`）
