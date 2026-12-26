@@ -40,3 +40,5 @@
 - CSP 不允許行內 `<script>`、`onclick=`、`style=`；新增介面請寫在 `app.js` / `app.css`。
 - 呼叫 POST/PUT/DELETE API 需帶 `X-Requested-With: fetch`。
 - 服務若以 root 佈署，一般帳號執行 `backup.sh` 會讀不到資料庫。
+- 伺服器若還停在改寫前的舊歷史，`git pull` 會拒絕合併：確認沒有本機內容修改後，`git fetch` 再 `git reset --hard origin/master`（`db/`、`uploads/`、`backups/` 不受影響）。
+- `.sh` 檔在版控中需保持可執行（100755）。
