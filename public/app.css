@@ -93,6 +93,13 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--text); c
 .message.info { display: block; background: var(--surface); border-color: var(--border); color: var(--text-3); }
 .toast { position: fixed; right: 24px; bottom: 24px; max-width: 420px; margin: 0; white-space: pre-line; max-height: 60vh; overflow: auto; z-index: 10; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1); }
 
+/* 從維護記錄系統匯入 */
+#sjdcForm { margin-bottom: 16px; }
+.sjdc-range { align-items: flex-end; }
+.sjdc-range .field, .sjdc-range .btn { margin-bottom: 14px; }
+.sjdc-people { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
+#sjdcIssues { margin-bottom: 14px; }
+
 /* 登入 */
 .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .login-card { width: 100%; max-width: 380px; padding: 32px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08); }

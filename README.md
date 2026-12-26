@@ -72,6 +72,15 @@ http://localhost:3000
 - 高/中/低專業度關鍵字
 - 新增/刪除關鍵字
 
+## 從維護記錄系統匯入
+
+1. 在維護記錄系統的「管理」頁按「產生金鑰」並複製（只顯示一次）。
+2. 在本系統「帳號」分頁的「維護記錄系統連線」填網址、貼上金鑰，按「儲存並測試」。
+3. 「上傳資料」分頁即可選區間、勾人員匯入。取的是依任務日期的已完成任務，按指派人員計算。
+
+- 設定存在 `db/sjdc-api.json`（不進版控，更新時保留），金鑰不會回傳到瀏覽器。
+- 兩套系統跨主機時請使用 HTTPS 或限定內網，金鑰與客戶資訊都經過網路。
+
 ## 安全性設定
 
 | 環境變數 | 用途 |
@@ -118,6 +127,10 @@ http://localhost:3000
 | 方法 | 路徑 | 說明 |
 |-----|-----|-----|
 | POST | /api/upload | 上傳 Excel 檔案 |
+| PUT / DELETE | /api/sjdc/config | 儲存／移除連線設定 |
+| POST | /api/sjdc/test | 測試連線 |
+| POST | /api/sjdc/preview | 查詢維護記錄系統可匯入的資料 |
+| POST | /api/sjdc/import | 匯入勾選人員 |
 | GET | /api/results/:batch | 取得績效結果 |
 | GET | /api/records/:batch | 取得工單明細 |
 | GET | /api/weights | 取得權重設定 |
@@ -134,6 +147,7 @@ http://localhost:3000
 ```
 performance-system/
 ├── server.js          # 主程式
+├── sjdc.js            # 維護記錄系統 API 連線
 ├── package.json       # 依賴設定
 ├── public/
 │   ├── index.html     # 前端頁面

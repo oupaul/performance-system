@@ -541,8 +541,113 @@ $('addDeviceForm').addEventListener('submit', run(async e => {
 
 $('importDeviceFile').addEventListener('change', run(e => importFile(e.target, '/api/device-types/import', '設備類型', reloadDevices)));
 
+// ---------------- 從維護記錄系統匯入 ----------------
+let sjdcRange = null; // 預覽當下的區間，匯入以它為準
+
+async function setupSjdc() {
+    const { configured, url } = await api('/api/sjdc/status');
+    $('sjdcOff').hidden = configured;
+    $('sjdcBody').hidden = !configured;
+    $('sjdcUrl').value = url;
+    $('sjdcToken').value = '';
+    $('sjdcToken').placeholder = configured ? '已設定（留空則沿用）' : '貼上金鑰';
+    document.querySelector('[data-action="sjdc-test"]').disabled = !configured;
+    document.querySelector('[data-action="sjdc-remove"]').disabled = !configured;
+    if ($('sjdcFrom').value) return;
+    // 預設上一個自然季
+    const now = new Date();
+    const quarterStart = Math.floor(now.getMonth() / 3) * 3;
+    const iso = date => date.toLocaleDateString('sv-SE');
+    $('sjdcFrom').value = iso(new Date(now.getFullYear(), quarterStart - 3, 1));
+    $('sjdcTo').value = iso(new Date(now.getFullYear(), quarterStart, 0));
+}
+
+['sjdcFrom', 'sjdcTo'].forEach(id => $(id).addEventListener('change', () => {
+    $('sjdcPreview').hidden = true;
+    setMessage('sjdcMessage', '');
+}));
+
+$('sjdcForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    $('sjdcPreview').hidden = true;
+    setMessage('sjdcMessage', '查詢中…', 'info');
+    try {
+        const range = { from: $('sjdcFrom').value, to: $('sjdcTo').value };
+        const info = await api('/api/sjdc/preview', { method: 'POST', body: range });
+        if (!info.rowCount) {
+            return setMessage('sjdcMessage', '此區間沒有資料，請先到維護記錄系統同步', 'error');
+        }
+        sjdcRange = range;
+        setMessage('sjdcMessage', '');
+        $('sjdcSummary').textContent = `${info.rowCount} 筆（${info.tasks} 件任務），任務日期 ${info.firstDate}～${info.lastDate}。`
+            + `最後同步 ${info.lastSynced || '—'}` + (info.noForm ? `；另有 ${info.noForm} 件沒有紀錄單，不列入` : '');
+        $('sjdcPeople').innerHTML = info.people.map(p => `
+            <label class="check"><input type="checkbox" value="${esc(p.name)}" checked> ${esc(p.name)}<span class="count">${esc(p.rows)}</span></label>`).join('');
+        $('sjdcIssues').hidden = !info.issues.length;
+        $('sjdcIssues').querySelector('summary').textContent = `資料檢查：${info.issues.length} 項需確認`;
+        $('sjdcIssues').querySelector('ul').innerHTML = info.issues.map(i => `<li>${esc(i.id)}　${esc(i.text)}</li>`).join('');
+        $('sjdcPreview').hidden = false;
+    } catch (error) {
+        setMessage('sjdcMessage', error.message, 'error');
+    }
+});
+
+async function sjdcImport() {
+    const who = $$('#sjdcPeople input:checked').map(input => input.value);
+    if (!who.length) throw new Error('請至少勾選一位人員');
+    const button = document.querySelector('[data-action="sjdc-import"]');
+    button.disabled = true;
+    setMessage('sjdcMessage', '匯入中…', 'info');
+    try {
+        const data = await api('/api/sjdc/import', { method: 'POST', body: { ...sjdcRange, who } });
+        setMessage('sjdcMessage', data.message, 'success');
+        currentBatch = data.uploadBatch;
+        await loadHistory();
+        await Promise.all([loadResults(), loadRecords()]);
+        showTab('results');
+        toast(data.message);
+    } catch (error) {
+        setMessage('sjdcMessage', `匯入失敗：${error.message}`, 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function sjdcTest(prefix = '') {
+    setMessage('sjdcConfigMessage', '測試中…', 'info');
+    try {
+        await api('/api/sjdc/test', { method: 'POST' });
+        setMessage('sjdcConfigMessage', `${prefix}連線成功`, 'success');
+    } catch (error) {
+        setMessage('sjdcConfigMessage', `${prefix}${error.message}`, 'error');
+    }
+}
+
+$('sjdcConfigForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+        await api('/api/sjdc/config', { method: 'PUT', body: { url: $('sjdcUrl').value, token: $('sjdcToken').value } });
+        $('sjdcPreview').hidden = true;
+        await setupSjdc();
+        await sjdcTest('已儲存，');
+    } catch (error) {
+        setMessage('sjdcConfigMessage', error.message, 'error');
+    }
+});
+
+async function sjdcRemove() {
+    if (!confirm('移除後無法從維護記錄系統匯入，確定？')) return;
+    await api('/api/sjdc/config', { method: 'DELETE' });
+    $('sjdcPreview').hidden = true;
+    await setupSjdc();
+    setMessage('sjdcConfigMessage', '已移除連線設定', 'success');
+}
+
 // ---------------- 按鈕動作 ----------------
 const actions = {
+    'sjdc-test': () => sjdcTest(),
+    'sjdc-remove': sjdcRemove,
+    'sjdc-import': sjdcImport,
     'logout': async () => { await api('/api/logout', { method: 'POST' }); location.reload(); },
     'recalculate': recalculate,
     'export-report': () => {
@@ -578,7 +683,7 @@ const init = run(async () => {
     const status = await api('/api/auth/status');
     if (!status.authenticated) return showLogin();
     showMain(status.username);
-    await Promise.all([loadWeights(), loadKeywords(), reloadDevices()]);
+    await Promise.all([loadWeights(), loadKeywords(), reloadDevices(), setupSjdc()]);
     currentBatch = (await api('/api/latest-batch')).batch;
     await loadHistory();
     await Promise.all([loadResults(), loadRecords()]);

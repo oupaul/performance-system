@@ -7,6 +7,7 @@ const bcrypt = require('bcryptjs');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const sjdc = require('./sjdc');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -792,6 +793,80 @@ app.use('/api', (req, res, next) => {
     requireAuth(req, res, next);
 });
 
+// 寫入一批資料並計算績效；Excel 上傳與 API 匯入共用
+function importRows(data, originalFilename) {
+    const uploadBatch = `batch_${Date.now()}`;
+    const keywords = getKeywords();
+    
+    // 欄位對應
+    const fieldMap = {
+        '任務編號': 'task_id',
+        '叫修日期：': 'call_date',
+        '工程人員': 'engineer',
+        '客戶類別': 'customer_type',
+        '工作類別': 'work_type',
+        '工作內容': 'work_content',
+        '需求說明': 'description',
+        '總工時': 'total_hours',
+        '處理說明': 'process_description'
+    };
+    
+    const insert = db.prepare(`
+        INSERT INTO maintenance_records 
+        (task_id, call_date, engineer, customer_type, work_type, work_content,
+         description, total_hours, process_description, complexity_score,
+         complexity_level, matched_keywords, upload_batch, original_filename)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    
+    let importedCount = 0;
+    let skippedCount = 0;
+    const transaction = db.transaction(() => {
+        data.forEach(row => {
+            const record = {};
+            for (const [excelCol, dbCol] of Object.entries(fieldMap)) {
+                let value = row[excelCol] || null;
+                // 對工程人員姓名進行標準化處理
+                if (dbCol === 'engineer' && value) {
+                    value = normalizeEngineerName(value);
+                }
+                record[dbCol] = value;
+            }
+            
+            // 跳過沒有工程師名稱的記錄（但仍然記錄跳過數量）
+            if (!record.engineer || record.engineer.trim() === '') {
+                skippedCount++;
+                console.log(`跳過沒有工程師名稱的記錄，任務編號: ${record.task_id || 'N/A'}`);
+                return;
+            }
+            
+            // 計算複雜度
+            const complexity = calculateComplexityScore(record, keywords);
+            
+            insert.run(
+                record.task_id, record.call_date, record.engineer,
+                record.customer_type, record.work_type, record.work_content,
+                record.description, record.total_hours, record.process_description,
+                complexity.score, complexity.level, complexity.matched, uploadBatch,
+                originalFilename
+            );
+            importedCount++;
+        });
+    });
+    
+    transaction();
+    
+    // 計算績效
+    const results = calculatePerformance(uploadBatch);
+    
+    let message = `成功匯入 ${importedCount} 筆資料`;
+    if (skippedCount > 0) {
+        message += `，跳過 ${skippedCount} 筆無工程師名稱的記錄`;
+    }
+
+    return { uploadBatch, results, skippedCount, message };
+}
+
 // 上傳並處理 Excel
 app.post('/api/upload', upload.single('file'), async (req, res) => {
     try {
@@ -872,79 +947,11 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
             return res.status(400).json({ error: '檔案無資料' });
         }
         
-        const uploadBatch = `batch_${Date.now()}`;
-        const keywords = getKeywords();
-        
-        // 欄位對應
-        const fieldMap = {
-            '任務編號': 'task_id',
-            '叫修日期：': 'call_date',
-            '工程人員': 'engineer',
-            '客戶類別': 'customer_type',
-            '工作類別': 'work_type',
-            '工作內容': 'work_content',
-            '需求說明': 'description',
-            '總工時': 'total_hours',
-            '處理說明': 'process_description'
-        };
-        
-        const originalFilename = req.file.originalname || '未知檔案';
-        
-        const insert = db.prepare(`
-            INSERT INTO maintenance_records 
-            (task_id, call_date, engineer, customer_type, work_type, work_content,
-             description, total_hours, process_description, complexity_score,
-             complexity_level, matched_keywords, upload_batch, original_filename)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        
-        let importedCount = 0;
-        let skippedCount = 0;
-        const transaction = db.transaction(() => {
-            data.forEach(row => {
-                const record = {};
-                for (const [excelCol, dbCol] of Object.entries(fieldMap)) {
-                    let value = row[excelCol] || null;
-                    // 對工程人員姓名進行標準化處理
-                    if (dbCol === 'engineer' && value) {
-                        value = normalizeEngineerName(value);
-                    }
-                    record[dbCol] = value;
-                }
-                
-                // 跳過沒有工程師名稱的記錄（但仍然記錄跳過數量）
-                if (!record.engineer || record.engineer.trim() === '') {
-                    skippedCount++;
-                    console.log(`跳過沒有工程師名稱的記錄，任務編號: ${record.task_id || 'N/A'}`);
-                    return;
-                }
-                
-                // 計算複雜度
-                const complexity = calculateComplexityScore(record, keywords);
-                
-                insert.run(
-                    record.task_id, record.call_date, record.engineer,
-                    record.customer_type, record.work_type, record.work_content,
-                    record.description, record.total_hours, record.process_description,
-                    complexity.score, complexity.level, complexity.matched, uploadBatch,
-                    originalFilename
-                );
-                importedCount++;
-            });
-        });
-        
-        transaction();
-        
-        // 計算績效
-        const results = calculatePerformance(uploadBatch);
+        const { uploadBatch, results, skippedCount, message } =
+            importRows(data, req.file.originalname || '未知檔案');
         
         // 刪除上傳的暫存檔
         fs.unlinkSync(req.file.path);
-        
-        let message = `成功匯入 ${importedCount} 筆資料`;
-        if (skippedCount > 0) {
-            message += `，跳過 ${skippedCount} 筆無工程師名稱的記錄`;
-        }
         
         res.json({
             success: true,
@@ -964,6 +971,69 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
                 console.error('Failed to delete temp file:', e);
             }
         }
+        serverError(res, error);
+    }
+});
+
+// 從維護記錄系統匯入（連線設定見 sjdc.js）；金鑰只能寫入，不回傳
+app.get('/api/sjdc/status', (req, res) => {
+    const cfg = sjdc.config();
+    res.json({ configured: Boolean(cfg), url: cfg ? cfg.url : '' });
+});
+
+app.put('/api/sjdc/config', (req, res) => {
+    try {
+        sjdc.save(req.body || {});
+        res.json({ success: true });
+    } catch (error) {
+        if (error.expose) return res.status(error.status).json({ error: error.message });
+        serverError(res, error);
+    }
+});
+
+app.delete('/api/sjdc/config', (req, res) => {
+    try {
+        sjdc.remove();
+        res.json({ success: true });
+    } catch (error) {
+        serverError(res, error);
+    }
+});
+
+app.post('/api/sjdc/test', async (req, res) => {
+    try {
+        await sjdc.test();
+        res.json({ success: true });
+    } catch (error) {
+        if (error.expose) return res.status(error.status).json({ error: error.message });
+        serverError(res, error);
+    }
+});
+
+app.post('/api/sjdc/preview', async (req, res) => {
+    try {
+        const { rows, ...info } = await sjdc.fetchTasks(req.body || {});
+        res.json({ ...info, rowCount: rows.length });
+    } catch (error) {
+        if (error.expose) return res.status(error.status).json({ error: error.message });
+        serverError(res, error);
+    }
+});
+
+app.post('/api/sjdc/import', async (req, res) => {
+    try {
+        const { from, to, who } = req.body || {};
+        if (!Array.isArray(who) || !who.length) return res.status(400).json({ error: '請至少勾選一位人員' });
+        const source = await sjdc.fetchTasks({ from, to, who });
+        if (!source.rows.length) return res.status(400).json({ error: '此區間沒有資料' });
+        // 和 Excel 上傳一致：換行統一、去頭尾空白，空字串視為沒有值
+        const clean = value => typeof value === 'number' ? value
+            : (String(value ?? '').replace(/\r\n?/g, '\n').trim() || null);
+        const rows = source.rows.map(row => Object.fromEntries(
+            Object.entries(row).map(([key, value]) => [key, clean(value)])));
+        res.json({ success: true, ...importRows(rows, `維護記錄系統 ${source.from}～${source.to}`) });
+    } catch (error) {
+        if (error.expose) return res.status(error.status).json({ error: error.message });
         serverError(res, error);
     }
 });

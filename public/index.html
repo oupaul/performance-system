@@ -52,6 +52,25 @@
             <!-- 上傳資料 -->
             <section class="panel active" id="panel-upload">
                 <div id="uploadMessage" class="message" role="status"></div>
+                <form id="sjdcForm" class="card">
+                    <h2>從維護記錄系統匯入</h2>
+                    <p class="hint" id="sjdcOff" hidden>尚未設定連線，請到「帳號」分頁的「維護記錄系統連線」設定。</p>
+                    <div id="sjdcBody" hidden>
+                        <p class="hint">依任務日期取已完成任務，按指派人員計算。讀的是維護記錄系統已同步的資料。</p>
+                        <div class="row sjdc-range">
+                            <label class="field">起日<input type="date" id="sjdcFrom" required></label>
+                            <label class="field">迄日<input type="date" id="sjdcTo" required></label>
+                            <button type="submit" class="btn">查詢</button>
+                        </div>
+                        <div id="sjdcMessage" class="message" role="status"></div>
+                        <div id="sjdcPreview" hidden>
+                            <p class="hint" id="sjdcSummary"></p>
+                            <div class="sjdc-people" id="sjdcPeople"></div>
+                            <details id="sjdcIssues"><summary></summary><ul class="reference"></ul></details>
+                            <button type="button" class="btn btn-primary" data-action="sjdc-import">匯入勾選人員</button>
+                        </div>
+                    </div>
+                </form>
                 <div class="grid-upload">
                     <div class="card">
                         <h2>上傳維護記錄單</h2>
@@ -249,6 +268,18 @@
 
             <!-- 帳號 -->
             <section class="panel" id="panel-account">
+                <form id="sjdcConfigForm" class="card narrow-card">
+                    <h2>維護記錄系統連線</h2>
+                    <p class="hint">金鑰在維護記錄系統的「管理」頁產生。儲存後不會再顯示。</p>
+                    <label class="field">網址<input type="url" id="sjdcUrl" placeholder="https://" required></label>
+                    <label class="field">金鑰<input type="password" id="sjdcToken" autocomplete="off"></label>
+                    <div id="sjdcConfigMessage" class="message" role="status"></div>
+                    <div class="row">
+                        <button type="submit" class="btn btn-primary">儲存並測試</button>
+                        <button type="button" class="btn" data-action="sjdc-test">測試連線</button>
+                        <button type="button" class="btn btn-danger" data-action="sjdc-remove">移除設定</button>
+                    </div>
+                </form>
                 <form id="passwordForm" class="card narrow-card">
                     <h2>修改密碼</h2>
                     <label class="field">目前帳號<input type="text" id="currentUsername" readonly autocomplete="username"></label>
