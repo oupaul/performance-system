@@ -169,6 +169,7 @@ $('historyList').addEventListener('click', run(async e => {
 }));
 
 // ---------------- 績效結果 ----------------
+const MEDALS = ['🥇', '🥈', '🥉'];
 async function loadResults() {
     const results = currentBatch ? await api(`/api/results/${currentBatch}`) : [];
     const sum = key => results.reduce((total, r) => total + (r[key] || 0), 0);
@@ -185,7 +186,7 @@ async function loadResults() {
         const diffClass = r.ratio_diff > 0 ? 'positive' : r.ratio_diff < 0 ? 'negative' : '';
         return `
         <tr class="${r.ranking <= 3 ? 'rank-top' : ''}">
-            <td class="num">${esc(r.ranking)}</td>
+            <td class="num" title="第 ${esc(r.ranking)} 名">${MEDALS[r.ranking - 1] || esc(r.ranking)}</td>
             <td>${esc(r.engineer)}</td>
             <td class="num"><strong>${esc(r.final_score)}</strong></td>
             <td class="num">${esc(r.ticket_count)}</td>
@@ -412,7 +413,7 @@ async function loadDeviceReference() {
 function updateSelection(checkSelector, buttonId, allId) {
     const checks = $$(checkSelector);
     const count = checks.filter(c => c.checked).length;
-    $(buttonId).textContent = `刪除選取 (${count})`;
+    $(buttonId).textContent = `🗑️ 刪除選取 (${count})`;
     $(buttonId).disabled = count === 0;
     $(allId).checked = count > 0 && count === checks.length;
     $(allId).indeterminate = count > 0 && count < checks.length;
@@ -495,7 +496,7 @@ async function loadDeviceTypes() {
             <td>${esc(t.device_name)}</td>
             <td><input type="number" class="score" data-id="${esc(t.id)}" value="${esc(t.score)}" min="0" max="100" aria-label="分數"></td>
             <td class="num">
-                <button type="button" class="btn btn-sm btn-primary" data-save="${esc(t.id)}" hidden>儲存</button>
+                <button type="button" class="btn btn-sm btn-primary" data-save="${esc(t.id)}" hidden>💾 儲存</button>
                 <button type="button" class="btn btn-sm" data-delete-device="${esc(t.id)}">刪除</button>
             </td>
         </tr>`).join('') || '<tr><td colspan="4" class="empty">目前無設備類型</td></tr>';

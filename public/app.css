@@ -104,6 +104,7 @@ input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--text); c
     border: 2px dashed #CBD5E1; border-radius: 10px; padding: 56px 16px; text-align: center; cursor: pointer;
     display: flex; flex-direction: column; gap: 6px; color: var(--text-2);
 }
+.upload-zone .upload-icon { font-size: 44px; line-height: 1.2; }
 .upload-zone strong { color: var(--text); font-size: 16px; }
 .upload-zone:hover, .upload-zone.dragover { border-color: var(--accent); background: var(--bg); }
 .history { max-height: 420px; overflow-y: auto; }
@@ -137,6 +138,7 @@ tbody tr:last-child td { border-bottom: none; }
 .positive { color: var(--good); }
 .negative { color: var(--bad); }
 .rank-top { font-weight: 700; }
+.rank-top td:first-child { font-size: 20px; line-height: 1.1; }
 .records td { white-space: nowrap; }
 .records td.wrap-cell { white-space: normal; min-width: 140px; font-size: 13px; }
 .records td.desc { white-space: pre-wrap; min-width: 320px; overflow-wrap: anywhere; font-size: 13px; }

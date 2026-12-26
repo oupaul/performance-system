@@ -38,13 +38,13 @@
                 </div>
             </div>
             <nav class="wrap tabs">
-                <button type="button" class="tab active" data-tab="upload">上傳資料</button>
-                <button type="button" class="tab" data-tab="results">績效結果</button>
-                <button type="button" class="tab" data-tab="records">工單明細</button>
-                <button type="button" class="tab" data-tab="settings">權重設定</button>
-                <button type="button" class="tab" data-tab="keywords">關鍵字</button>
-                <button type="button" class="tab" data-tab="device-types">設備類型</button>
-                <button type="button" class="tab" data-tab="account">帳號</button>
+                <button type="button" class="tab active" data-tab="upload">📤 上傳資料</button>
+                <button type="button" class="tab" data-tab="results">📈 績效結果</button>
+                <button type="button" class="tab" data-tab="records">📋 工單明細</button>
+                <button type="button" class="tab" data-tab="settings">⚙️ 權重設定</button>
+                <button type="button" class="tab" data-tab="keywords">🏷️ 關鍵字</button>
+                <button type="button" class="tab" data-tab="device-types">🔧 設備類型</button>
+                <button type="button" class="tab" data-tab="account">👤 帳號</button>
             </nav>
         </header>
 
@@ -56,6 +56,7 @@
                     <div class="card">
                         <h2>上傳維護記錄單</h2>
                         <div class="upload-zone" id="uploadZone" tabindex="0" role="button">
+                            <span class="upload-icon" aria-hidden="true">📁</span>
                             <strong>拖曳 Excel 檔案到這裡</strong>
                             <span>或點擊選擇檔案（.xlsx，上限 10 MB）</span>
                         </div>
@@ -76,8 +77,8 @@
                     <div class="card-head">
                         <h2>績效評比結果</h2>
                         <div class="row">
-                            <button type="button" class="btn" data-action="recalculate">重新計算</button>
-                            <button type="button" class="btn btn-primary" data-action="export-report">匯出 Excel 報表</button>
+                            <button type="button" class="btn" data-action="recalculate">🔄 重新計算</button>
+                            <button type="button" class="btn btn-primary" data-action="export-report">📥 匯出 Excel 報表</button>
                         </div>
                     </div>
                     <div class="table-wrap">
@@ -154,18 +155,18 @@
                         <h2>複雜度公式權重<span class="count">單筆工單</span></h2>
                         <p class="hint">決定每筆工單的複雜度分數，總和應為 100%。</p>
                         <div class="weights" id="complexityWeightForm"></div>
-                        <button type="button" class="btn" data-action="save-complexity">儲存複雜度權重</button>
+                        <button type="button" class="btn" data-action="save-complexity">💾 儲存複雜度權重</button>
                     </div>
                     <div class="card">
                         <h2>績效指標權重<span class="count">工程師排名</span></h2>
                         <p class="hint">決定工程師的綜合績效分數，總和應為 100%。</p>
                         <div class="weights" id="weightForm"></div>
-                        <button type="button" class="btn" data-action="save-weights">儲存績效權重</button>
+                        <button type="button" class="btn" data-action="save-weights">💾 儲存績效權重</button>
                     </div>
                 </div>
                 <div class="card apply-bar">
                     <span>修改權重後，需重新計算才會反映到目前批次的分數。</span>
-                    <button type="button" class="btn btn-primary" data-action="recalculate">套用並重新計算</button>
+                    <button type="button" class="btn btn-primary" data-action="recalculate">🔄 套用並重新計算</button>
                 </div>
                 <details class="card">
                     <summary>各指標計算說明</summary>
@@ -185,8 +186,8 @@
                         <h2>技術關鍵字</h2>
                         <div class="row">
                             <button type="button" class="btn" data-action="keyword-template">下載匯入範本</button>
-                            <button type="button" class="btn" data-action="keyword-import">批次匯入</button>
-                            <button type="button" class="btn" data-action="keyword-export">匯出</button>
+                            <button type="button" class="btn" data-action="keyword-import">📤 批次匯入</button>
+                            <button type="button" class="btn" data-action="keyword-export">📥 匯出</button>
                         </div>
                     </div>
                     <p class="hint">依處理說明中的關鍵字判斷案件複雜度。匯入欄位：關鍵字、專業度等級（必填）、分數（選填）；相同關鍵字與等級會更新分數。</p>
@@ -198,11 +199,11 @@
                             <option value="中專業度">中專業度（10 分）</option>
                             <option value="低專業度">低專業度（2 分）</option>
                         </select>
-                        <button type="submit" class="btn btn-primary">新增</button>
+                        <button type="submit" class="btn btn-primary">➕ 新增</button>
                     </form>
                     <div class="toolbar">
                         <label class="check"><input type="checkbox" id="kwSelectAll"> 全選</label>
-                        <button type="button" class="btn btn-danger" id="kwBatchDeleteBtn" data-action="keyword-batch-delete" disabled>刪除選取 (0)</button>
+                        <button type="button" class="btn btn-danger" id="kwBatchDeleteBtn" data-action="keyword-batch-delete" disabled>🗑️ 刪除選取 (0)</button>
                     </div>
                     <h3>高專業度</h3>
                     <div class="tags" id="keywords-high"></div>
@@ -220,8 +221,8 @@
                         <h2>設備類型</h2>
                         <div class="row">
                             <button type="button" class="btn" data-action="device-template">下載匯入範本</button>
-                            <button type="button" class="btn" data-action="device-import">批次匯入</button>
-                            <button type="button" class="btn" data-action="device-export">匯出</button>
+                            <button type="button" class="btn" data-action="device-import">📤 批次匯入</button>
+                            <button type="button" class="btn" data-action="device-export">📥 匯出</button>
                         </div>
                     </div>
                     <p class="hint">依工作類別中的設備名稱給分，符合多個取最高分。匯入欄位：設備名稱（必填）、分數（選填，預設 5）；同名會更新分數。</p>
@@ -229,11 +230,11 @@
                     <form id="addDeviceForm" class="add-row">
                         <input type="text" id="newDeviceName" placeholder="設備類型名稱（如：伺服器）" maxlength="100" required>
                         <input type="number" id="newDeviceScore" class="score" placeholder="分數" min="0" max="100" required>
-                        <button type="submit" class="btn btn-primary">新增</button>
+                        <button type="submit" class="btn btn-primary">➕ 新增</button>
                     </form>
                     <div class="toolbar">
                         <label class="check"><input type="checkbox" id="dtSelectAll"> 全選</label>
-                        <button type="button" class="btn btn-danger" id="dtBatchDeleteBtn" data-action="device-batch-delete" disabled>刪除選取 (0)</button>
+                        <button type="button" class="btn btn-danger" id="dtBatchDeleteBtn" data-action="device-batch-delete" disabled>🗑️ 刪除選取 (0)</button>
                     </div>
                     <div class="table-wrap">
                         <table>

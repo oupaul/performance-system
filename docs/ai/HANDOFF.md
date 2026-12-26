@@ -1,7 +1,7 @@
 # HANDOFF（目前狀態，每次覆寫成最新）
 
 ## 更新時間 / 使用工具
-2026-12-26 12:29 / Claude Code
+2026-12-26 13:09 / Claude Code
 
 ## 系統概況
 維護記錄單績效評比系統：上傳工單 Excel → 單筆複雜度評分 → 工程師績效排名與獎金分配比例。
@@ -10,7 +10,7 @@
 - 佈署：Ubuntu + systemd（`deploy.sh`、`update.sh`、`backup.sh`、`restore.sh`）
 
 ## 目前目標
-安全性檢查與版面重做（已合併到 `master` 並推上 GitHub，待佈署）。
+安全性檢查與版面重做（已佈署，使用者已確認新版面）。
 
 ## 已完成
 已在 `master`（commit `c6488f7`）：
@@ -26,7 +26,7 @@
 無。
 
 ## 下一步（依優先順序）
-1. 伺服器執行 `./update.sh`，以真實資料驗收
+1. 伺服器更新加回圖示的版本，確認管理員密碼已更換
 2. 佈署 HTTPS 反向代理，設定 `COOKIE_SECURE=1`、`TRUST_PROXY=1`
 3. 修正：重算舊批次後它會變成「最新批次」（`server.js` 的 `calculatePerformance` 與 `/api/latest-batch`）
 4. Excel 公式／富文字儲存格會被讀成 `[object Object]`（`/api/upload`）
@@ -36,6 +36,7 @@
 - README 的等級門檻寫「低: < 30」，程式是 ≤ 30。
 
 ## 注意事項
+- 正式服務的工作目錄是 `/root/performance-system`（不是 `/opt` 下的複本）；更新前以 `systemctl show -p WorkingDirectory performance-system` 確認。
 - `public/app.js` 的 `findMatches` 複製了後端 `calculateKeywordScore` 的比對規則，改一邊要改另一邊。
 - CSP 不允許行內 `<script>`、`onclick=`、`style=`；新增介面請寫在 `app.js` / `app.css`。
 - 呼叫 POST/PUT/DELETE API 需帶 `X-Requested-With: fetch`。
