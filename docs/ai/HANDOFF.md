@@ -1,0 +1,42 @@
+# HANDOFF（目前狀態，每次覆寫成最新）
+
+## 更新時間 / 使用工具
+2026-12-26 12:24 / Claude Code
+
+## 系統概況
+維護記錄單績效評比系統：上傳工單 Excel → 單筆複雜度評分 → 工程師績效排名與獎金分配比例。
+- 後端：`server.js`（Express + better-sqlite3，session 登入）
+- 前端：`public/index.html`、`public/app.css`、`public/app.js`（原生 JS）
+- 佈署：Ubuntu + systemd（`deploy.sh`、`update.sh`、`backup.sh`、`restore.sh`）
+
+## 目前目標
+安全性檢查與版面重做（已完成，待合併與佈署）。
+
+## 已完成
+分支 `security-and-ui-refresh`：
+- XSS：前端一律跳脫 + CSP 禁止行內腳本
+- 登入失敗限制、登入後換發 session、改密碼登出其他裝置、CSRF 自訂標頭
+- 上傳限 `.xlsx` / 10 MB、輸入驗證、不回傳內部錯誤、資料庫與備份僅擁有者可讀
+- 相依套件升級（`multer` 2.x、`overrides`），當時 `npm audit` 為 0
+- 版面重做；工單明細公式改用實際權重；權重總和錯誤時不重算
+
+驗證：在 macOS 以假資料測過 API 與瀏覽器操作。**尚未**用真實資料或在 Ubuntu 上測試。
+
+## 進行中
+無。
+
+## 下一步（依優先順序）
+1. 合併分支到 `master` 並推送，伺服器執行 `./update.sh`，以真實資料驗收
+2. 佈署 HTTPS 反向代理，設定 `COOKIE_SECURE=1`、`TRUST_PROXY=1`
+3. 修正：重算舊批次後它會變成「最新批次」（`server.js` 的 `calculatePerformance` 與 `/api/latest-batch`）
+4. Excel 公式／富文字儲存格會被讀成 `[object Object]`（`/api/upload`）
+
+## 卡點與待確認問題
+- 四項複雜度權重的實際影響力與標示比例不一致：原始分數上限不同（60/20/20/10），預設權重下最多貢獻 24/6/4/1。會影響獎金，是否調整由使用者決定。
+- README 的等級門檻寫「低: < 30」，程式是 ≤ 30。
+
+## 注意事項
+- `public/app.js` 的 `findMatches` 複製了後端 `calculateKeywordScore` 的比對規則，改一邊要改另一邊。
+- CSP 不允許行內 `<script>`、`onclick=`、`style=`；新增介面請寫在 `app.js` / `app.css`。
+- 呼叫 POST/PUT/DELETE API 需帶 `X-Requested-With: fetch`。
+- 服務若以 root 佈署，一般帳號執行 `backup.sh` 會讀不到資料庫。

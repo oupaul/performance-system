@@ -11,6 +11,9 @@ const crypto = require('crypto');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// 新建立的資料庫、金鑰、上傳檔只允許服務帳號讀寫
+process.umask(0o077);
+
 // 確保目錄存在
 const dirs = ['uploads', 'db', 'public'];
 dirs.forEach(dir => {
@@ -20,6 +23,12 @@ dirs.forEach(dir => {
 // 初始化資料庫
 const db = new Database('./db/performance.db');
 initDatabase();
+try {
+    fs.chmodSync('./db', 0o700);
+    fs.chmodSync('./db/performance.db', 0o600);
+} catch (e) {
+    console.warn('無法調整資料庫權限:', e.message);
+}
 
 // Session secret：優先使用環境變數 SESSION_SECRET；否則自動產生一組隨機值並存放於
 // db/.session-secret（該目錄已被 .gitignore 排除），確保不會寫死在原始碼或被上傳。
@@ -32,37 +41,100 @@ function getOrCreateSessionSecret() {
     return secret;
 }
 
+// 位於反向代理之後時設定 TRUST_PROXY=1；全程 HTTPS 時設定 COOKIE_SECURE=1
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+app.disable('x-powered-by');
+
+// 安全性標頭：CSP 禁止行內腳本，降低 XSS 風險
+app.use((req, res, next) => {
+    res.setHeader('Content-Security-Policy',
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (req.path.startsWith('/api')) res.setHeader('Cache-Control', 'no-store');
+    next();
+});
+
 // Session 設定
+const sessionStore = new session.MemoryStore();
 app.use(session({
+    name: 'perf.sid',
+    store: sessionStore,
     secret: getOrCreateSessionSecret(),
     resave: false,
     saveUninitialized: false,
     cookie: {
-        secure: false, // 開發環境使用 false，生產環境 HTTPS 使用 true
+        secure: process.env.COOKIE_SECURE === '1',
         httpOnly: true,
-        maxAge: 24 * 60 * 60 * 1000 // 24 小時
+        sameSite: 'lax',
+        maxAge: 8 * 60 * 60 * 1000 // 8 小時
     }
 }));
 
 // Middleware
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 app.use(express.static('public', {
     setHeaders: (res, filePath) => {
-        // HTML 不快取，確保更新後使用者一律拿到最新介面（避免改版後仍顯示舊頁）
-        if (filePath.endsWith('.html')) {
+        // 介面檔案不快取，確保更新後使用者一律拿到最新版本
+        if (/\.(html|js|css)$/.test(filePath)) {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         }
     }
 }));
 
-// 檔案上傳設定
+// CSRF 防護：會變更資料的請求必須帶自訂標頭（跨網站的表單無法附加）
+app.use('/api', (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    if (req.get('X-Requested-With') !== 'fetch') {
+        return res.status(403).json({ error: '請求來源無效，請重新整理頁面' });
+    }
+    next();
+});
+
+// 檔案上傳設定：僅接受單一 .xlsx，上限 10 MB
 const storage = multer.diskStorage({
     destination: './uploads/',
     filename: (req, file, cb) => {
-        cb(null, `upload_${Date.now()}${path.extname(file.originalname)}`);
+        cb(null, `upload_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.xlsx`);
     }
 });
-const upload = multer({ storage });
+const upload = multer({
+    storage,
+    defParamCharset: 'utf8', // 保留中文檔名
+    limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 5 },
+    fileFilter: (req, file, cb) => {
+        if (path.extname(file.originalname).toLowerCase() !== '.xlsx') {
+            const err = new Error('僅支援 .xlsx 檔案');
+            err.status = 400;
+            return cb(err);
+        }
+        cb(null, true);
+    }
+});
+
+// 一律不把內部錯誤細節回傳給用戶端
+function serverError(res, error) {
+    console.error(error);
+    if (res.headersSent) return res.end();
+    res.status(500).json({ error: '伺服器處理失敗，請查看系統日誌' });
+}
+
+function removeTempFile(file) {
+    if (file && fs.existsSync(file.path)) {
+        try { fs.unlinkSync(file.path); } catch (e) { console.error('Failed to delete temp file:', e); }
+    }
+}
+
+const LEVELS = ['高專業度', '中專業度', '低專業度'];
+const isScore = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+const cleanName = v => (typeof v === 'string' && v.trim().length > 0 && v.trim().length <= 100) ? v.trim() : null;
+
+app.param('batch', (req, res, next, batch) => {
+    if (!/^batch_\d+$/.test(batch)) return res.status(400).json({ error: '批次代號無效' });
+    next();
+});
 
 // ============================================================
 // 資料庫初始化
@@ -598,39 +670,55 @@ function requireAuth(req, res, next) {
 // API 路由
 // ============================================================
 
+// 登入失敗限制：同一來源與帳號 15 分鐘內最多 5 次
+const LOGIN_WINDOW = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS = 5;
+const loginFails = new Map();
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
+
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, v] of loginFails) if (v.resetAt <= now) loginFails.delete(key);
+}, LOGIN_WINDOW).unref();
+
 // 登入
-app.post('/api/login', async (req, res) => {
+app.post('/api/login', (req, res) => {
     try {
-        const { username, password } = req.body;
+        const { username, password } = req.body || {};
         
-        if (!username || !password) {
+        if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
             return res.status(400).json({ error: '請輸入帳號和密碼' });
         }
         
+        const key = `${req.ip}|${username.toLowerCase().slice(0, 100)}`;
+        let fail = loginFails.get(key);
+        if (fail && fail.resetAt <= Date.now()) fail = undefined;
+        if (fail && fail.count >= LOGIN_MAX_FAILS) {
+            return res.status(429).json({ error: '登入失敗次數過多，請 15 分鐘後再試' });
+        }
+        
         const admin = db.prepare('SELECT id, username, password_hash FROM admins WHERE username = ?').get(username);
+        // 帳號不存在時也做一次比對，避免由回應時間推測帳號
+        const isValid = bcrypt.compareSync(password, admin ? admin.password_hash : DUMMY_HASH);
         
-        if (!admin) {
+        if (!admin || !isValid) {
+            loginFails.set(key, fail
+                ? { count: fail.count + 1, resetAt: fail.resetAt }
+                : { count: 1, resetAt: Date.now() + LOGIN_WINDOW });
+            console.warn(`登入失敗: ${JSON.stringify(username.slice(0, 50))} from ${req.ip}`);
             return res.status(401).json({ error: '帳號或密碼錯誤' });
         }
         
-        const isValid = bcrypt.compareSync(password, admin.password_hash);
-        
-        if (!isValid) {
-            return res.status(401).json({ error: '帳號或密碼錯誤' });
-        }
-        
-        // 建立 session
-        req.session.userId = admin.id;
-        req.session.username = admin.username;
-        
-        res.json({ 
-            success: true, 
-            message: '登入成功',
-            username: admin.username
+        loginFails.delete(key);
+        // 登入後換發新的 session ID，防止 session fixation
+        req.session.regenerate(err => {
+            if (err) return serverError(res, err);
+            req.session.userId = admin.id;
+            req.session.username = admin.username;
+            res.json({ success: true, message: '登入成功', username: admin.username });
         });
     } catch (error) {
-        console.error('Login error:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -661,12 +749,12 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
     try {
         const { oldPassword, newPassword } = req.body;
         
-        if (!oldPassword || !newPassword) {
+        if (typeof oldPassword !== 'string' || typeof newPassword !== 'string' || !oldPassword || !newPassword) {
             return res.status(400).json({ error: '請輸入舊密碼和新密碼' });
         }
         
-        if (newPassword.length < 6) {
-            return res.status(400).json({ error: '新密碼長度至少需要 6 個字元' });
+        if (newPassword.length < 8) {
+            return res.status(400).json({ error: '新密碼長度至少需要 8 個字元' });
         }
         
         const admin = db.prepare('SELECT password_hash FROM admins WHERE id = ?').get(req.session.userId);
@@ -680,10 +768,18 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
         db.prepare('UPDATE admins SET password_hash = ? WHERE id = ?')
           .run(newPasswordHash, req.session.userId);
         
+        // 讓其他裝置上的登入失效
+        sessionStore.all((err, sessions) => {
+            if (err) return;
+            for (const [sid, data] of Object.entries(sessions)) {
+                if (sid !== req.sessionID && data.userId === req.session.userId) sessionStore.destroy(sid);
+            }
+        });
+        
         res.json({ success: true, message: '密碼已更新' });
     } catch (error) {
         console.error('Change password error:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -708,6 +804,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
         
         const worksheet = workbook.worksheets[0];
         if (!worksheet) {
+            removeTempFile(req.file);
             return res.status(400).json({ error: '檔案中沒有工作表' });
         }
         
@@ -867,7 +964,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
                 console.error('Failed to delete temp file:', e);
             }
         }
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -882,7 +979,7 @@ app.get('/api/results/:batch', (req, res) => {
         
         res.json(results);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -896,7 +993,7 @@ app.get('/api/latest-batch', (req, res) => {
         
         res.json({ batch: result?.upload_batch || null });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -923,7 +1020,7 @@ app.get('/api/records/:batch', (req, res) => {
         
         res.json(recordsWithDetails);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -933,7 +1030,7 @@ app.get('/api/weights', (req, res) => {
         const weights = db.prepare('SELECT * FROM weight_settings').all();
         res.json(weights);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -941,6 +1038,10 @@ app.get('/api/weights', (req, res) => {
 app.put('/api/weights', (req, res) => {
     try {
         const { weights } = req.body;
+        if (!weights || typeof weights !== 'object' ||
+            !Object.values(weights).every(w => typeof w === 'number' && Number.isFinite(w) && w >= 0 && w <= 1)) {
+            return res.status(400).json({ error: '權重值無效' });
+        }
         
         const update = db.prepare('UPDATE weight_settings SET weight = ? WHERE name = ?');
         const transaction = db.transaction(() => {
@@ -952,7 +1053,7 @@ app.put('/api/weights', (req, res) => {
 
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -962,7 +1063,7 @@ app.get('/api/complexity-weights', (req, res) => {
         const rows = db.prepare('SELECT name, weight, description FROM complexity_weights').all();
         res.json(rows);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -990,7 +1091,7 @@ app.put('/api/complexity-weights', (req, res) => {
 
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1037,7 +1138,7 @@ app.post('/api/recalculate/:batch', (req, res) => {
         res.json({ success: true, results });
     } catch (error) {
         console.error('Recalculate error:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1047,19 +1148,23 @@ app.get('/api/keywords', (req, res) => {
         const keywords = db.prepare('SELECT * FROM keywords ORDER BY level, keyword').all();
         res.json(keywords);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
 // 新增關鍵字
 app.post('/api/keywords', (req, res) => {
     try {
-        const { keyword, level, score } = req.body;
+        const { level, score } = req.body;
+        const keyword = cleanName(req.body.keyword);
+        if (!keyword || !LEVELS.includes(level) || !isScore(score)) {
+            return res.status(400).json({ error: '關鍵字、等級或分數無效' });
+        }
         db.prepare('INSERT INTO keywords (keyword, level, score) VALUES (?, ?, ?)')
           .run(keyword, level, score);
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1069,7 +1174,7 @@ app.delete('/api/keywords/:id', (req, res) => {
         db.prepare('DELETE FROM keywords WHERE id = ?').run(req.params.id);
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1097,7 +1202,7 @@ app.post('/api/keywords/batch-delete', (req, res) => {
 
         res.json({ success: true, deleted });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1141,7 +1246,7 @@ app.get('/api/keywords/template', async (req, res) => {
         await workbook.xlsx.write(res);
         res.end();
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1174,7 +1279,7 @@ app.get('/api/keywords/export', async (req, res) => {
         await workbook.xlsx.write(res);
         res.end();
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1244,6 +1349,11 @@ app.post('/api/keywords/import', upload.single('file'), async (req, res) => {
                     return;
                 }
                 
+                if (keyword.length > 100) {
+                    errors.push(`第 ${rowNumber} 行：關鍵字過長`);
+                    return;
+                }
+                
                 if (!level) {
                     errors.push(`第 ${rowNumber} 行：專業度等級不能為空`);
                     return;
@@ -1260,7 +1370,7 @@ app.post('/api/keywords/import', upload.single('file'), async (req, res) => {
                 let score = null;
                 if (scoreCell && scoreCell.value !== null && scoreCell.value !== undefined) {
                     score = typeof scoreCell.value === 'number' ? scoreCell.value : parseFloat(String(scoreCell.value));
-                    if (isNaN(score)) {
+                    if (!isScore(score)) {
                         // 使用預設分數
                         const defaultScores = { '高專業度': 25, '中專業度': 10, '低專業度': 2 };
                         score = defaultScores[level];
@@ -1300,7 +1410,7 @@ app.post('/api/keywords/import', upload.single('file'), async (req, res) => {
         if (req.file && fs.existsSync(req.file.path)) {
             fs.unlinkSync(req.file.path);
         }
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1310,16 +1420,17 @@ app.get('/api/device-types', (req, res) => {
         const deviceTypes = db.prepare('SELECT * FROM device_types ORDER BY score DESC, device_name').all();
         res.json(deviceTypes);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
 // 新增設備類型
 app.post('/api/device-types', (req, res) => {
     try {
-        const { device_name, score } = req.body;
-        if (!device_name || score === undefined) {
-            return res.status(400).json({ error: '設備名稱和分數為必填欄位' });
+        const { score } = req.body;
+        const device_name = cleanName(req.body.device_name);
+        if (!device_name || !isScore(score)) {
+            return res.status(400).json({ error: '請提供設備名稱與有效的分數（0-100）' });
         }
         db.prepare('INSERT INTO device_types (device_name, score) VALUES (?, ?)')
           .run(device_name, score);
@@ -1328,7 +1439,7 @@ app.post('/api/device-types', (req, res) => {
         if (error.message.includes('UNIQUE constraint')) {
             res.status(400).json({ error: '此設備類型已存在' });
         } else {
-            res.status(500).json({ error: error.message });
+            serverError(res, error);
         }
     }
 });
@@ -1337,7 +1448,7 @@ app.post('/api/device-types', (req, res) => {
 app.put('/api/device-types/:id', (req, res) => {
     try {
         const { score } = req.body;
-        if (score === undefined || score < 0 || score > 100) {
+        if (!isScore(score)) {
             return res.status(400).json({ error: '請提供有效的分數（0-100）' });
         }
         const result = db.prepare('UPDATE device_types SET score = ? WHERE id = ?').run(score, req.params.id);
@@ -1346,7 +1457,7 @@ app.put('/api/device-types/:id', (req, res) => {
         }
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1356,7 +1467,7 @@ app.delete('/api/device-types/:id', (req, res) => {
         db.prepare('DELETE FROM device_types WHERE id = ?').run(req.params.id);
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1380,7 +1491,7 @@ app.post('/api/device-types/batch-delete', (req, res) => {
         const deleted = deleteMany(validIds);
         res.json({ success: true, deleted });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1404,7 +1515,7 @@ app.get('/api/device-types/export', async (req, res) => {
         await workbook.xlsx.write(res);
         res.end();
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1427,7 +1538,7 @@ app.get('/api/device-types/template', async (req, res) => {
         await workbook.xlsx.write(res);
         res.end();
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1480,6 +1591,10 @@ app.post('/api/device-types/import', upload.single('file'), async (req, res) => 
                 const scoreCell = scoreCol ? row.getCell(scoreCol) : null;
 
                 const name = nameCell.value ? String(nameCell.value).trim() : '';
+                if (name.length > 100) {
+                    errors.push(`第 ${rowNumber} 行：設備名稱過長`);
+                    return;
+                }
                 if (!name) {
                     errors.push(`第 ${rowNumber} 行：設備名稱不能為空`);
                     return;
@@ -1488,8 +1603,8 @@ app.post('/api/device-types/import', upload.single('file'), async (req, res) => 
                 let score = 5;
                 if (scoreCell && scoreCell.value !== null && scoreCell.value !== undefined) {
                     score = typeof scoreCell.value === 'number' ? scoreCell.value : parseFloat(String(scoreCell.value));
-                    if (isNaN(score)) {
-                        errors.push(`第 ${rowNumber} 行：分數必須是數字`);
+                    if (!isScore(score)) {
+                        errors.push(`第 ${rowNumber} 行：分數必須是 0-100 的數字`);
                         return;
                     }
                 }
@@ -1518,7 +1633,7 @@ app.post('/api/device-types/import', upload.single('file'), async (req, res) => 
         if (req.file && fs.existsSync(req.file.path)) {
             fs.unlinkSync(req.file.path);
         }
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1594,7 +1709,7 @@ app.get('/api/export/:batch', async (req, res) => {
         
     } catch (error) {
         console.error('Export error:', error);
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
 });
 
@@ -1618,8 +1733,19 @@ app.get('/api/batches', (req, res) => {
         
         res.json(batches);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        serverError(res, error);
     }
+});
+
+// 上傳限制與格式錯誤的統一處理
+app.use((err, req, res, next) => {
+    if (err instanceof multer.MulterError) {
+        const message = err.code === 'LIMIT_FILE_SIZE' ? '檔案超過 10 MB 上限' : '上傳內容不符限制';
+        return res.status(400).json({ error: message });
+    }
+    const status = err.status || err.statusCode || 500;
+    if (status >= 500) return serverError(res, err);
+    res.status(status).json({ error: err.expose === false || err.type ? '請求格式錯誤' : err.message });
 });
 
 // 啟動伺服器

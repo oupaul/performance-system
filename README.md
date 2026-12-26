@@ -50,7 +50,7 @@ http://localhost:3000
 ## 功能說明
 
 ### 📤 上傳資料
-- 支援 .xlsx, .xls 格式
+- 支援 .xlsx 格式（上限 10 MB）
 - 自動解析欄位並計算複雜度
 - 保留歷史批次紀錄
 
@@ -71,6 +71,19 @@ http://localhost:3000
 ### 🏷️ 關鍵字管理
 - 高/中/低專業度關鍵字
 - 新增/刪除關鍵字
+
+## 安全性設定
+
+| 環境變數 | 用途 |
+|---------|------|
+| `ADMIN_PASSWORD` | 首次建立管理員時的密碼（未設定則隨機產生並印在日誌） |
+| `SESSION_SECRET` | Session 金鑰（未設定則自動產生於 `db/.session-secret`） |
+| `COOKIE_SECURE=1` | 全程使用 HTTPS 時設定 |
+| `TRUST_PROXY=1` | 位於反向代理之後時設定，登入限制才能辨識真實來源 IP |
+
+- 系統本身只提供 HTTP；跨不受信任的網路使用時，請在前面加上 HTTPS 反向代理。
+- 同一來源與帳號 15 分鐘內登入失敗 5 次會暫時鎖定。
+- 以腳本呼叫 POST / PUT / DELETE API 時，需帶 `X-Requested-With: fetch` 標頭。
 
 ## 預設權重配置 (V3)
 
@@ -123,7 +136,9 @@ performance-system/
 ├── server.js          # 主程式
 ├── package.json       # 依賴設定
 ├── public/
-│   └── index.html     # 前端頁面
+│   ├── index.html     # 前端頁面
+│   ├── app.css        # 樣式
+│   └── app.js         # 前端邏輯
 ├── uploads/           # 上傳檔案暫存
 └── db/
     └── performance.db # SQLite 資料庫

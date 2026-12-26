@@ -5,6 +5,7 @@
 #  用法: ./backup.sh
 # ============================================================
 set -euo pipefail
+umask 077   # 備份含個資與密碼雜湊，僅限本人讀取
 export LANG=zh_TW.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
