@@ -33,7 +33,7 @@
 
 ## 下一步（依優先順序）
 1. 確認新主機可用後停用舊主機服務；確認管理員密碼已更換
-2. 佈署 HTTPS 反向代理，設定 `COOKIE_SECURE=1`、`TRUST_PROXY=1`
+2. 完成 Cloudflare 端的 HTTPS 轉址與存取控制
 3. 修正：重算舊批次後它會變成「最新批次」（`server.js` 的 `calculatePerformance` 與 `/api/latest-batch`）
 4. Excel 公式／富文字儲存格會被讀成 `[object Object]`（`/api/upload`）
 
@@ -42,9 +42,10 @@
 - README 的等級門檻寫「低: < 30」，程式是 ≤ 30。
 
 ## 主機遷移（2026-12-26）
-- 已部署到新主機（Ubuntu 24.04、系統 Node 20，同機有其他正式服務，未升級 Node）。服務以一般管理帳號執行，目錄在該帳號家目錄下的 `performance-system`，port 9996，ufw 已放行內網。
+- 已部署到新主機（Ubuntu 24.04、系統 Node 20，同機有其他正式服務，未升級 Node）。服務以一般管理帳號執行，目錄在該帳號家目錄下的 `performance-system`，port 9996。
 - 資料已還原：9 批（含併回的 2025-12-24 那批）、2810 筆工單，完整性檢查通過。
-- 待辦：使用者登入確認後停用舊主機服務；設定「維護記錄系統連線」（舊主機未儲存過）；掛 HTTPS。
+- 對外經 Cloudflare Tunnel 提供 HTTPS；服務以 systemd drop-in `security.conf` 設定 `COOKIE_SECURE=1`、`TRUST_PROXY=1`，內網直連已關閉。已驗證登入限制能取得實際來源 IP。
+- 待辦：Cloudflare 開啟 Always Use HTTPS（測試時 http 仍回 200）；建議加 Cloudflare Access；停用舊主機服務；設定「維護記錄系統連線」。
 - `public/app.js` 啟動載入已修正：任一設定載入失敗不再讓歷史紀錄空白（本機模擬匯入 API 404 驗證過）。
 
 ## 歷史資料調查（2026-12-26，遷移前的舊主機）
