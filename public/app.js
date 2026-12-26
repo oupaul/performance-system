@@ -683,7 +683,8 @@ const init = run(async () => {
     const status = await api('/api/auth/status');
     if (!status.authenticated) return showLogin();
     showMain(status.username);
-    await Promise.all([loadWeights(), loadKeywords(), reloadDevices(), setupSjdc()]);
+    // 各項設定分開處理錯誤，任一項失敗都不能讓歷史紀錄和結果跟著不載入
+    await Promise.all([loadWeights, loadKeywords, reloadDevices, setupSjdc].map(load => run(load)()));
     currentBatch = (await api('/api/latest-batch')).batch;
     await loadHistory();
     await Promise.all([loadResults(), loadRecords()]);

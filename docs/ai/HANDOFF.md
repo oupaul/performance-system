@@ -25,14 +25,14 @@
 - 全新部署時四個安裝腳本會呼叫 `create-admin.js`，隨機密碼顯示在終端機；修正 `deploy.sh` 在全新機器上中途退出的問題。以替身指令在 macOS 模擬過，**尚未**在全新 Ubuntu 或 Windows 上實測。
 
 ## 進行中
-「從維護記錄系統匯入」功能已 commit 並推送 `master`，正式機尚未更新。
+「從維護記錄系統匯入」功能已 commit 並推送 `master`。
 - 來源是另一個專案（`../SJDC/app`）的唯讀 API `/api/v1/performance-tasks`；連線設定在「帳號」分頁填寫，存於 `db/sjdc-api.json`（金鑰只寫不讀）。
 - 上傳與匯入共用 `importRows()`；評分公式未改。
 - 驗證：在測試機以同一批資料比對，API 匯入與 Excel 上傳的績效結果、工單明細一致；無頭瀏覽器操作過匯入畫面。
-- 正式機尚未佈署、尚未設定連線；等使用者在測試版確認。
+- 舊正式機已更新程式（重啟後歷史紀錄恢復顯示）；匯入連線尚未設定。
 
 ## 下一步（依優先順序）
-1. 伺服器更新加回圖示的版本，確認管理員密碼已更換
+1. 確認新主機可用後停用舊主機服務；確認管理員密碼已更換
 2. 佈署 HTTPS 反向代理，設定 `COOKIE_SECURE=1`、`TRUST_PROXY=1`
 3. 修正：重算舊批次後它會變成「最新批次」（`server.js` 的 `calculatePerformance` 與 `/api/latest-batch`）
 4. Excel 公式／富文字儲存格會被讀成 `[object Object]`（`/api/upload`）
@@ -41,8 +41,20 @@
 - 四項複雜度權重的實際影響力與標示比例不一致：原始分數上限不同（60/20/20/10），預設權重下最多貢獻 24/6/4/1。會影響獎金，是否調整由使用者決定。
 - README 的等級門檻寫「低: < 30」，程式是 ≤ 30。
 
+## 主機遷移（2026-12-26）
+- 已部署到新主機（Ubuntu 24.04、系統 Node 20，同機有其他正式服務，未升級 Node）。服務以一般管理帳號執行，目錄在該帳號家目錄下的 `performance-system`，port 9996，ufw 已放行內網。
+- 資料已還原：9 批（含併回的 2025-12-24 那批）、2810 筆工單，完整性檢查通過。
+- 待辦：使用者登入確認後停用舊主機服務；設定「維護記錄系統連線」（舊主機未儲存過）；掛 HTTPS。
+- `public/app.js` 啟動載入已修正：任一設定載入失敗不再讓歷史紀錄空白（本機模擬匯入 API 404 驗證過）。
+
+## 歷史資料調查（2026-12-26，遷移前的舊主機）
+- 正式機資料庫有 8 批（2026-06-26 至 12-26），完好。
+- 2025-12 的 22 批（每批 351 筆，未比對內容）只在 `/root` 下的舊備份目錄；推測 6/26 重裝時換了新資料庫。
+- 2025-12-24 至 2026-06-26 之間，`performance-system` 各複本查無紀錄；使用者表示以 `performance-system` 為準。
+- 使用者已併回 2025-12-24 那一批。歷史清單只顯示最近 20 批。
+
 ## 注意事項
-- 正式服務的工作目錄是 `/root/performance-system`（不是 `/opt` 下的複本）；更新前以 `systemctl show -p WorkingDirectory performance-system` 確認。
+- 舊主機的工作目錄是 `/root/performance-system`，新主機在服務帳號家目錄；更新前以 `systemctl show -p WorkingDirectory performance-system` 確認。
 - `public/app.js` 的 `findMatches` 複製了後端 `calculateKeywordScore` 的比對規則，改一邊要改另一邊。
 - CSP 不允許行內 `<script>`、`onclick=`、`style=`；新增介面請寫在 `app.js` / `app.css`。
 - 呼叫 POST/PUT/DELETE API 需帶 `X-Requested-With: fetch`。
