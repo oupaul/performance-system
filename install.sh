@@ -121,6 +121,10 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
+# 全新安裝時建立管理員，密碼於安裝結束時顯示在終端機
+ADMIN_NOTICE="$(node create-admin.js)" || ADMIN_NOTICE="[警告] 建立管理員失敗，請執行: node create-admin.js"
+trap 'echo ""; echo "$ADMIN_NOTICE"' EXIT
+
 # 使用安裝目錄作為腳本目錄
 SCRIPT_DIR="$INSTALL_DIR"
 SERVICE_NAME="performance-system"

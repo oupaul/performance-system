@@ -46,6 +46,10 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 
+:: 全新安裝時建立管理員，密碼顯示在視窗中
+echo.
+call node create-admin.js
+
 :: 取得當前目錄
 set SCRIPT_DIR=%~dp0
 set SCRIPT_DIR=%SCRIPT_DIR:~0,-1%

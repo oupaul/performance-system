@@ -16,7 +16,7 @@ SERVICE_NAME="performance-system"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 # Port 決定順序：環境變數 PORT > 現有服務已設定的 port > 預設 3000
 # （避免重跑 deploy.sh 時把原本自訂的 port 改掉）
-EXISTING_PORT="$(systemctl show -p Environment "${SERVICE_NAME}" 2>/dev/null | grep -oE 'PORT=[0-9]+' | head -1 | cut -d= -f2)"
+EXISTING_PORT="$(systemctl show -p Environment "${SERVICE_NAME}" 2>/dev/null | grep -oE 'PORT=[0-9]+' | head -1 | cut -d= -f2 || true)"
 SERVICE_PORT="${PORT:-${EXISTING_PORT:-3000}}"
 SUDO_CMD=$([ "$EUID" -eq 0 ] && echo "" || echo "sudo")
 SERVICE_USER=$([ "$EUID" -eq 0 ] && echo "root" || echo "$USER")
@@ -41,6 +41,11 @@ fi
 
 # 確保資料目錄存在
 mkdir -p db uploads
+
+# 全新部署時建立管理員；密碼直接顯示在終端機（不寫入系統日誌）。
+# 以 trap 在腳本結束時輸出，即使後面步驟失敗也看得到。
+ADMIN_NOTICE="$(node create-admin.js)"
+trap 'echo ""; echo "$ADMIN_NOTICE"' EXIT
 
 # 3. 建立 systemd 服務
 echo "[3/4] 建立 systemd 服務..."
@@ -89,5 +94,3 @@ echo "  狀態: sudo systemctl status ${SERVICE_NAME}"
 echo "  日誌: sudo journalctl -u ${SERVICE_NAME} -f"
 echo "  更新: ./update.sh   | 備份: ./backup.sh   | 還原: ./restore.sh"
 echo ""
-echo "⚠️  首次啟動會自動產生隨機管理員密碼，請查看日誌: sudo journalctl -u ${SERVICE_NAME} -n 50 | grep 預設管理員"
-echo "    登入後請立即至「修改密碼」變更。"

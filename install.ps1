@@ -57,6 +57,10 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# 全新安裝時建立管理員，密碼顯示在視窗中
+Write-Host ""
+node create-admin.js
+
 # 建立啟動腳本
 Write-Host ""
 Write-Host "建立啟動腳本 start.ps1..." -ForegroundColor Green

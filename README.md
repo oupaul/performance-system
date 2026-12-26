@@ -76,7 +76,7 @@ http://localhost:3000
 
 | 環境變數 | 用途 |
 |---------|------|
-| `ADMIN_PASSWORD` | 首次建立管理員時的密碼（未設定則隨機產生並印在日誌） |
+| `ADMIN_PASSWORD` | 首次建立管理員時的密碼（未設定則隨機產生；安裝腳本顯示在終端機，直接 `npm start` 則印在輸出） |
 | `SESSION_SECRET` | Session 金鑰（未設定則自動產生於 `db/.session-secret`） |
 | `COOKIE_SECURE=1` | 全程使用 HTTPS 時設定 |
 | `TRUST_PROXY=1` | 位於反向代理之後時設定，登入限制才能辨識真實來源 IP |
