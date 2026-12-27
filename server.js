@@ -85,6 +85,20 @@ app.use(express.static('public', {
     }
 }));
 
+// 自訂分頁圖示：登入頁也要用到，所以讀取不需登入（上傳與移除在 /api 下）
+const FAVICON = path.join(__dirname, 'db', 'favicon');
+const iconType = buf => {
+    if (buf.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
+    if (buf.subarray(0, 4).equals(Buffer.from('00000100', 'hex'))) return 'image/x-icon';
+    return null;
+};
+app.get('/favicon', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    let data;
+    try { data = fs.readFileSync(FAVICON); } catch { return res.status(204).end(); }
+    res.type(iconType(data) || 'application/octet-stream').send(data);
+});
+
 // CSRF 防護：會變更資料的請求必須帶自訂標頭（跨網站的表單無法附加）
 app.use('/api', (req, res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
@@ -976,6 +990,35 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 });
 
 // 從維護記錄系統匯入（連線設定見 sjdc.js）；金鑰只能寫入，不回傳
+// 上傳分頁圖示：只認檔案內容（PNG / ICO），不看副檔名
+const iconUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 256 * 1024, files: 1, fields: 0 }
+}).single('icon');
+
+app.post('/api/favicon', (req, res, next) => {
+    iconUpload(req, res, error => {
+        if (error && error.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: '圖示超過 256 KB 上限' });
+        if (error) return next(error);
+        if (!req.file || !iconType(req.file.buffer)) return res.status(400).json({ error: '僅支援 PNG 或 ICO 圖檔' });
+        try {
+            fs.writeFileSync(FAVICON, req.file.buffer, { mode: 0o600 });
+            res.json({ success: true });
+        } catch (writeError) {
+            serverError(res, writeError);
+        }
+    });
+});
+
+app.delete('/api/favicon', (req, res) => {
+    try {
+        fs.rmSync(FAVICON, { force: true });
+        res.json({ success: true });
+    } catch (error) {
+        serverError(res, error);
+    }
+});
+
 app.get('/api/sjdc/status', (req, res) => {
     const cfg = sjdc.config();
     res.json({ configured: Boolean(cfg), url: cfg ? cfg.url : '' });

@@ -643,8 +643,33 @@ async function sjdcRemove() {
     setMessage('sjdcConfigMessage', '已移除連線設定', 'success');
 }
 
+// ---------------- 分頁圖示 ----------------
+// 換掉網址參數，讓瀏覽器立刻重抓圖示
+const refreshFavicon = () => { $('favicon').href = `/favicon?v=${Date.now()}`; };
+
+$('faviconForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+        const form = new FormData();
+        form.append('icon', $('faviconFile').files[0]);
+        await api('/api/favicon', { method: 'POST', body: form });
+        $('faviconForm').reset();
+        refreshFavicon();
+        setMessage('faviconMessage', '已更新分頁圖示', 'success');
+    } catch (error) {
+        setMessage('faviconMessage', error.message, 'error');
+    }
+});
+
+async function faviconReset() {
+    await api('/api/favicon', { method: 'DELETE' });
+    refreshFavicon();
+    setMessage('faviconMessage', '已還原預設', 'success');
+}
+
 // ---------------- 按鈕動作 ----------------
 const actions = {
+    'favicon-reset': faviconReset,
     'sjdc-test': () => sjdcTest(),
     'sjdc-remove': sjdcRemove,
     'sjdc-import': sjdcImport,

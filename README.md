@@ -72,6 +72,10 @@ http://localhost:3000
 - 高/中/低專業度關鍵字
 - 新增/刪除關鍵字
 
+### 👤 帳號
+- 修改密碼、設定維護記錄系統連線
+- 自訂瀏覽器分頁圖示（PNG / ICO，上限 256 KB，存於 `db/favicon`，隨備份保留）
+
 ## 從維護記錄系統匯入
 
 1. 在維護記錄系統的「管理」頁按「產生金鑰」並複製（只顯示一次）。
@@ -129,6 +133,8 @@ http://localhost:3000
 | POST | /api/upload | 上傳 Excel 檔案 |
 | PUT / DELETE | /api/sjdc/config | 儲存／移除連線設定 |
 | POST | /api/sjdc/test | 測試連線 |
+| GET | /favicon | 分頁圖示（不需登入） |
+| POST / DELETE | /api/favicon | 上傳／還原分頁圖示 |
 | POST | /api/sjdc/preview | 查詢維護記錄系統可匯入的資料 |
 | POST | /api/sjdc/import | 匯入勾選人員 |
 | GET | /api/results/:batch | 取得績效結果 |

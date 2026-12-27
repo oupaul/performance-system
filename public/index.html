@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>維護記錄單績效評比系統</title>
-    <link rel="icon" href="data:,">
+    <link rel="icon" id="favicon" href="/favicon">
     <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -278,6 +278,16 @@
                         <button type="submit" class="btn btn-primary">儲存並測試</button>
                         <button type="button" class="btn" data-action="sjdc-test">測試連線</button>
                         <button type="button" class="btn btn-danger" data-action="sjdc-remove">移除設定</button>
+                    </div>
+                </form>
+                <form id="faviconForm" class="card narrow-card">
+                    <h2>瀏覽器分頁圖示</h2>
+                    <p class="hint">PNG 或 ICO，上限 256 KB，建議使用正方形圖片（例如 64×64）。套用到所有使用者，含登入頁。</p>
+                    <label class="field">圖檔<input type="file" id="faviconFile" accept=".png,.ico,image/png,image/x-icon" required></label>
+                    <div id="faviconMessage" class="message" role="status"></div>
+                    <div class="row">
+                        <button type="submit" class="btn btn-primary">📤 上傳圖示</button>
+                        <button type="button" class="btn" data-action="favicon-reset">還原預設</button>
                     </div>
                 </form>
                 <form id="passwordForm" class="card narrow-card">
