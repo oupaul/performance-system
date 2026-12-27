@@ -59,6 +59,8 @@
 - 使用者已併回 2025-12-24 那一批。歷史清單只顯示最近 20 批。
 
 ## 注意事項
+- `update.sh`／`restore.sh` 原以 `systemctl list-unit-files | grep -q` 偵測服務，在 `pipefail` 下會因 SIGPIPE（141）誤判為沒有服務而不重啟；已改查 `LoadState`。
+- repo 已改為私有；主機上以一般帳號 `git pull` 需要另外設定唯讀 deploy key。
 - 舊主機的工作目錄是 `/root/performance-system`，新主機在服務帳號家目錄；更新前以 `systemctl show -p WorkingDirectory performance-system` 確認。
 - `public/app.js` 的 `findMatches` 複製了後端 `calculateKeywordScore` 的比對規則，改一邊要改另一邊。
 - CSP 不允許行內 `<script>`、`onclick=`、`style=`；新增介面請寫在 `app.js` / `app.css`。

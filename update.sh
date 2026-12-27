@@ -42,7 +42,7 @@ npm install
 
 # 4. 重啟服務
 echo "[4/4] 重啟服務..."
-if command -v systemctl &>/dev/null && systemctl list-unit-files | grep -q "^${SERVICE_NAME}.service"; then
+if command -v systemctl &>/dev/null && [ "$(systemctl show -p LoadState --value "${SERVICE_NAME}.service" 2>/dev/null)" = "loaded" ]; then
     $SUDO_CMD systemctl restart "${SERVICE_NAME}"
     sleep 2
     if $SUDO_CMD systemctl is-active --quiet "${SERVICE_NAME}"; then

@@ -58,7 +58,7 @@ if [ -d db ] || [ -d uploads ]; then
 fi
 
 # 若服務正在執行，先停止
-if command -v systemctl &>/dev/null && systemctl list-unit-files | grep -q "^${SERVICE_NAME}.service"; then
+if command -v systemctl &>/dev/null && [ "$(systemctl show -p LoadState --value "${SERVICE_NAME}.service" 2>/dev/null)" = "loaded" ]; then
     echo "[2/3] 停止服務 ${SERVICE_NAME}..."
     $SUDO_CMD systemctl stop "${SERVICE_NAME}" || true
 fi
@@ -67,7 +67,7 @@ echo "[3/3] 解壓還原..."
 tar -xzf "$ARCHIVE" -C "$SCRIPT_DIR"
 
 # 重新啟動服務（若有）
-if command -v systemctl &>/dev/null && systemctl list-unit-files | grep -q "^${SERVICE_NAME}.service"; then
+if command -v systemctl &>/dev/null && [ "$(systemctl show -p LoadState --value "${SERVICE_NAME}.service" 2>/dev/null)" = "loaded" ]; then
     $SUDO_CMD systemctl start "${SERVICE_NAME}" || true
     echo "      服務已重新啟動。"
 fi
