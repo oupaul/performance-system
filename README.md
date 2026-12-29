@@ -76,6 +76,11 @@ http://localhost:3000
 - 修改密碼、設定維護記錄系統連線
 - 自訂瀏覽器分頁圖示（PNG / ICO，上限 256 KB，存於 `db/favicon`，隨備份保留）
 
+## M365 單一登入與權限
+透過 Cloudflare Access 串接 Microsoft Entra ID，並可逐人勾選權限。設定步驟見 [docs/M365-SSO.md](docs/M365-SSO.md)。
+
+介面右上角可切換深色模式，未手動切換時跟隨系統設定。
+
 ## 從維護記錄系統匯入
 
 1. 在維護記錄系統的「管理」頁按「產生金鑰」並複製（只顯示一次）。
@@ -133,6 +138,8 @@ http://localhost:3000
 | POST | /api/upload | 上傳 Excel 檔案 |
 | PUT / DELETE | /api/sjdc/config | 儲存／移除連線設定 |
 | POST | /api/sjdc/test | 測試連線 |
+| GET | /api/users | 使用者名單（需系統管理權限） |
+| PUT / DELETE | /api/users | 新增修改／移除使用者 |
 | GET | /favicon | 分頁圖示（不需登入） |
 | POST / DELETE | /api/favicon | 上傳／還原分頁圖示 |
 | POST | /api/sjdc/preview | 查詢維護記錄系統可匯入的資料 |

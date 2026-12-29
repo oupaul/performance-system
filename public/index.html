@@ -6,13 +6,14 @@
     <title>維護記錄單績效評比系統</title>
     <link rel="icon" id="favicon" href="/favicon">
     <link rel="stylesheet" href="app.css">
+    <script src="theme.js"></script>
 </head>
 <body>
     <!-- 登入 -->
     <main id="loginPage" class="login hidden">
         <form id="loginForm" class="card login-card">
             <h1>維護記錄單績效評比系統</h1>
-            <p class="sub">請以管理員帳號登入</p>
+            <p class="sub">M365 登入未啟用或未授權時，請用管理員帳號登入</p>
             <div id="loginMessage" class="message" role="alert"></div>
             <label class="field">帳號
                 <input type="text" id="loginUsername" required autocomplete="username">
@@ -21,6 +22,7 @@
                 <input type="password" id="loginPassword" required autocomplete="current-password">
             </label>
             <button type="submit" class="btn btn-primary btn-block">登入</button>
+            <button type="button" class="btn btn-block theme-toggle"></button>
         </form>
     </main>
 
@@ -34,17 +36,18 @@
                 </div>
                 <div class="user-menu">
                     <span id="userInfo"></span>
+                    <button type="button" class="btn theme-toggle"></button>
                     <button type="button" class="btn" data-action="logout">登出</button>
                 </div>
             </div>
             <nav class="wrap tabs">
                 <button type="button" class="tab active" data-tab="upload">📤 上傳資料</button>
-                <button type="button" class="tab" data-tab="results">📈 績效結果</button>
-                <button type="button" class="tab" data-tab="records">📋 工單明細</button>
-                <button type="button" class="tab" data-tab="settings">⚙️ 權重設定</button>
-                <button type="button" class="tab" data-tab="keywords">🏷️ 關鍵字</button>
-                <button type="button" class="tab" data-tab="device-types">🔧 設備類型</button>
-                <button type="button" class="tab" data-tab="account">👤 帳號</button>
+                <button type="button" class="tab" data-tab="results" data-perm="view_results">📈 績效結果</button>
+                <button type="button" class="tab" data-tab="records" data-perm="view_records">📋 工單明細</button>
+                <button type="button" class="tab" data-tab="settings" data-perm="settings">⚙️ 權重設定</button>
+                <button type="button" class="tab" data-tab="keywords" data-perm="lists">🏷️ 關鍵字</button>
+                <button type="button" class="tab" data-tab="device-types" data-perm="lists">🔧 設備類型</button>
+                <button type="button" class="tab" data-tab="account" data-perm="account">👤 帳號</button>
             </nav>
         </header>
 
@@ -52,7 +55,7 @@
             <!-- 上傳資料 -->
             <section class="panel active" id="panel-upload">
                 <div id="uploadMessage" class="message" role="status"></div>
-                <form id="sjdcForm" class="card">
+                <form id="sjdcForm" class="card" data-perm="upload">
                     <h2>從維護記錄系統匯入</h2>
                     <p class="hint" id="sjdcOff" hidden>尚未設定連線，請到「帳號」分頁的「維護記錄系統連線」設定。</p>
                     <div id="sjdcBody" hidden>
@@ -72,7 +75,7 @@
                     </div>
                 </form>
                 <div class="grid-upload">
-                    <div class="card">
+                    <div class="card" data-perm="upload">
                         <h2>上傳維護記錄單</h2>
                         <div class="upload-zone" id="uploadZone" tabindex="0" role="button">
                             <span class="upload-icon" aria-hidden="true">📁</span>
@@ -96,8 +99,8 @@
                     <div class="card-head">
                         <h2>績效評比結果</h2>
                         <div class="row">
-                            <button type="button" class="btn" data-action="recalculate">🔄 重新計算</button>
-                            <button type="button" class="btn btn-primary" data-action="export-report">📥 匯出 Excel 報表</button>
+                            <button type="button" class="btn" data-action="recalculate" data-perm="settings">🔄 重新計算</button>
+                            <button type="button" class="btn btn-primary" data-action="export-report" data-perm="export">📥 匯出 Excel 報表</button>
                         </div>
                     </div>
                     <div class="table-wrap">
@@ -111,9 +114,9 @@
                                     <th class="num">總工時</th>
                                     <th class="num">平均複雜度</th>
                                     <th class="num">高複雜度</th>
-                                    <th class="num">獎金分配</th>
-                                    <th class="num">純工單分配</th>
-                                    <th class="num">差異</th>
+                                    <th class="num" data-perm="view_bonus">獎金分配</th>
+                                    <th class="num" data-perm="view_bonus">純工單分配</th>
+                                    <th class="num" data-perm="view_bonus">差異</th>
                                 </tr>
                             </thead>
                             <tbody id="resultsTable"></tbody>
@@ -268,7 +271,21 @@
 
             <!-- 帳號 -->
             <section class="panel" id="panel-account">
-                <form id="sjdcConfigForm" class="card narrow-card">
+                <form id="userForm" class="card users-card" data-perm="admin">
+                    <h2>M365 使用者與權限</h2>
+                    <p class="hint" id="ssoStatus"></p>
+                    <label class="field">M365 Email<input type="email" id="userEmail" maxlength="200" required></label>
+                    <div class="perm-list" id="permList"></div>
+                    <div id="userMessage" class="message" role="status"></div>
+                    <div class="row"><button type="submit" class="btn btn-primary">儲存使用者</button></div>
+                    <div class="table-wrap users-table">
+                        <table>
+                            <thead><tr><th>Email</th><th>權限</th><th class="num">操作</th></tr></thead>
+                            <tbody id="usersList"></tbody>
+                        </table>
+                    </div>
+                </form>
+                <form id="sjdcConfigForm" class="card narrow-card" data-perm="admin">
                     <h2>維護記錄系統連線</h2>
                     <p class="hint">金鑰在維護記錄系統的「管理」頁產生。儲存後不會再顯示。</p>
                     <label class="field">網址<input type="url" id="sjdcUrl" placeholder="https://" required></label>
@@ -280,7 +297,7 @@
                         <button type="button" class="btn btn-danger" data-action="sjdc-remove">移除設定</button>
                     </div>
                 </form>
-                <form id="faviconForm" class="card narrow-card">
+                <form id="faviconForm" class="card narrow-card" data-perm="admin">
                     <h2>瀏覽器分頁圖示</h2>
                     <p class="hint">PNG 或 ICO，上限 256 KB，建議使用正方形圖片（例如 64×64）。套用到所有使用者，含登入頁。</p>
                     <label class="field">圖檔<input type="file" id="faviconFile" accept=".png,.ico,image/png,image/x-icon" required></label>
@@ -290,7 +307,7 @@
                         <button type="button" class="btn" data-action="favicon-reset">還原預設</button>
                     </div>
                 </form>
-                <form id="passwordForm" class="card narrow-card">
+                <form id="passwordForm" class="card narrow-card" data-perm="local">
                     <h2>修改密碼</h2>
                     <label class="field">目前帳號<input type="text" id="currentUsername" readonly autocomplete="username"></label>
                     <label class="field">舊密碼<input type="password" id="oldPassword" required autocomplete="current-password"></label>

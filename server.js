@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const sjdc = require('./sjdc');
+const { PERMISSIONS, requiredPermission, accessVerifier } = require('./auth');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -194,6 +195,13 @@ function initDatabase() {
             ticket_only_ratio REAL,
             ratio_diff REAL,
             upload_batch TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- M365 使用者與權限
+        CREATE TABLE IF NOT EXISTS users (
+            email TEXT PRIMARY KEY,
+            permissions TEXT NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
 
@@ -685,6 +693,30 @@ function requireAuth(req, res, next) {
 // API 路由
 // ============================================================
 
+// 使用者身分：本機帳號密碼（完整權限），否則看 Cloudflare Access 傳來的 M365 身分
+const verifyAccess = accessVerifier({
+    teamDomain: process.env.CF_ACCESS_TEAM_DOMAIN,
+    aud: process.env.CF_ACCESS_AUD
+});
+
+async function identify(req) {
+    if (req.session && req.session.userId) {
+        return { name: req.session.username, permissions: PERMISSIONS, sso: false };
+    }
+    const email = verifyAccess && await verifyAccess(req.get('Cf-Access-Jwt-Assertion'));
+    if (!email) return { permissions: [] };
+    // 每次請求都重讀名單，移除或調整權限立即生效
+    const row = db.prepare('SELECT permissions FROM users WHERE email = ?').get(email);
+    if (!row) return { email, permissions: [] };
+    return { name: email, permissions: JSON.parse(row.permissions), sso: true };
+}
+
+const BONUS_FIELDS = ['bonus_ratio', 'ticket_only_ratio', 'ratio_diff'];
+function withoutBonus(rows) {
+    return rows.map(row => Object.fromEntries(
+        Object.entries(row).filter(([key]) => !BONUS_FIELDS.includes(key))));
+}
+
 // 登入失敗限制：同一來源與帳號 15 分鐘內最多 5 次
 const LOGIN_WINDOW = 15 * 60 * 1000;
 const LOGIN_MAX_FAILS = 5;
@@ -748,14 +780,16 @@ app.post('/api/logout', (req, res) => {
 });
 
 // 檢查登入狀態
-app.get('/api/auth/status', (req, res) => {
-    if (req.session && req.session.userId) {
-        res.json({ 
-            authenticated: true, 
-            username: req.session.username 
-        });
-    } else {
-        res.json({ authenticated: false });
+app.get('/api/auth/status', async (req, res) => {
+    try {
+        const user = await identify(req);
+        if (user.name) {
+            return res.json({ authenticated: true, username: user.name, permissions: user.permissions, sso: user.sso });
+        }
+        // 通過 M365 驗證但不在名單內：回傳 email 讓畫面說明
+        res.json({ authenticated: false, unauthorizedEmail: user.email });
+    } catch (error) {
+        serverError(res, error);
     }
 });
 
@@ -804,7 +838,54 @@ app.use('/api', (req, res, next) => {
     if (req.path === '/login' || req.path === '/logout' || req.path === '/auth/status') {
         return next();
     }
-    requireAuth(req, res, next);
+    identify(req).then(user => {
+        if (!user.name) return res.status(401).json({ error: '需要登入' });
+        const needed = requiredPermission(req.method, req.path);
+        if (needed && !user.permissions.includes(needed)) {
+            return res.status(403).json({ error: '你沒有這項操作的權限' });
+        }
+        req.user = user;
+        next();
+    }).catch(error => serverError(res, error));
+});
+
+// ---------------- M365 使用者名單 ----------------
+app.get('/api/users', (req, res) => {
+    try {
+        const users = db.prepare('SELECT email, permissions FROM users ORDER BY email').all()
+            .map(u => ({ email: u.email, permissions: JSON.parse(u.permissions) }));
+        res.json({ ssoEnabled: Boolean(verifyAccess), users });
+    } catch (error) {
+        serverError(res, error);
+    }
+});
+
+app.put('/api/users', (req, res) => {
+    try {
+        const { email, permissions } = req.body || {};
+        const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+        if (address.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+            return res.status(400).json({ error: 'Email 格式不正確' });
+        }
+        if (!Array.isArray(permissions) || permissions.some(p => !PERMISSIONS.includes(p))) {
+            return res.status(400).json({ error: '權限內容不正確' });
+        }
+        db.prepare(`INSERT INTO users (email, permissions) VALUES (?, ?)
+                    ON CONFLICT(email) DO UPDATE SET permissions = excluded.permissions`)
+            .run(address, JSON.stringify(PERMISSIONS.filter(p => permissions.includes(p))));
+        res.json({ success: true });
+    } catch (error) {
+        serverError(res, error);
+    }
+});
+
+app.delete('/api/users/:email', (req, res) => {
+    try {
+        db.prepare('DELETE FROM users WHERE email = ?').run(String(req.params.email).toLowerCase());
+        res.json({ success: true });
+    } catch (error) {
+        serverError(res, error);
+    }
 });
 
 // 寫入一批資料並計算績效；Excel 上傳與 API 匯入共用
@@ -871,14 +952,14 @@ function importRows(data, originalFilename) {
     transaction();
     
     // 計算績效
-    const results = calculatePerformance(uploadBatch);
+    calculatePerformance(uploadBatch);
     
     let message = `成功匯入 ${importedCount} 筆資料`;
     if (skippedCount > 0) {
         message += `，跳過 ${skippedCount} 筆無工程師名稱的記錄`;
     }
 
-    return { uploadBatch, results, skippedCount, message };
+    return { uploadBatch, skippedCount, message };
 }
 
 // 上傳並處理 Excel
@@ -961,7 +1042,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
             return res.status(400).json({ error: '檔案無資料' });
         }
         
-        const { uploadBatch, results, skippedCount, message } =
+        const { uploadBatch, skippedCount, message } =
             importRows(data, req.file.originalname || '未知檔案');
         
         // 刪除上傳的暫存檔
@@ -971,7 +1052,6 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
             success: true,
             message,
             uploadBatch,
-            results,
             skippedCount
         });
         
@@ -1090,7 +1170,7 @@ app.get('/api/results/:batch', (req, res) => {
             ORDER BY ranking
         `).all(req.params.batch);
         
-        res.json(results);
+        res.json(req.user.permissions.includes('view_bonus') ? results : withoutBonus(results));
     } catch (error) {
         serverError(res, error);
     }
@@ -1246,9 +1326,9 @@ app.post('/api/recalculate/:batch', (req, res) => {
         updateTransaction();
         
         // 重新計算績效
-        const results = calculatePerformance(batch);
+        calculatePerformance(batch);
         
-        res.json({ success: true, results });
+        res.json({ success: true });
     } catch (error) {
         console.error('Recalculate error:', error);
         serverError(res, error);
@@ -1754,6 +1834,8 @@ app.post('/api/device-types/import', upload.single('file'), async (req, res) => 
 app.get('/api/export/:batch', async (req, res) => {
     try {
         const batch = req.params.batch;
+        const can = permission => req.user.permissions.includes(permission);
+        if (!can('view_results')) return res.status(403).json({ error: '你沒有這項操作的權限' });
         
         const results = db.prepare(`
             SELECT * FROM performance_results WHERE upload_batch = ? ORDER BY ranking
@@ -1780,7 +1862,7 @@ app.get('/api/export/:batch', async (req, res) => {
             { header: '獎金分配比例(%)', key: 'bonus_ratio', width: 14 },
             { header: '純工單數分配(%)', key: 'ticket_only_ratio', width: 14 },
             { header: '分配差異(%)', key: 'ratio_diff', width: 12 }
-        ];
+        ].filter(column => can('view_bonus') || !BONUS_FIELDS.includes(column.key));
         
         results.forEach(r => ws1.addRow(r));
         
@@ -1797,7 +1879,8 @@ app.get('/api/export/:batch', async (req, res) => {
         weights.forEach(w => ws2.addRow({ description: w.description, weight: `${(w.weight * 100).toFixed(0)}%` }));
         ws2.getRow(1).font = { bold: true };
         
-        // Sheet 3: 工單明細
+        // Sheet 3: 工單明細（沒有查看明細權限時不輸出）
+        if (can('view_records')) {
         const ws3 = workbook.addWorksheet('工單複雜度明細');
         ws3.columns = [
             { header: '任務編號', key: 'task_id', width: 14 },
@@ -1812,6 +1895,7 @@ app.get('/api/export/:batch', async (req, res) => {
         ];
         records.forEach(r => ws3.addRow(r));
         ws3.getRow(1).font = { bold: true };
+        }
         
         // 設定回應
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

@@ -60,11 +60,31 @@ function showLogin() {
     $('loginPage').classList.remove('hidden');
 }
 
-function showMain(username) {
+// 只控制畫面顯示；實際權限由伺服器把關
+const PERMISSION_LABELS = {
+    view_results: '查看績效結果',
+    view_bonus: '查看獎金分配',
+    view_records: '查看工單明細',
+    export: '匯出報表',
+    upload: '上傳與匯入資料',
+    settings: '修改權重與重新計算',
+    lists: '管理關鍵字與設備類型',
+    admin: '系統管理與使用者權限'
+};
+let me = { permissions: [], sso: false };
+const can = permission => me.permissions.includes(permission);
+
+function showMain(status) {
+    me = status;
     $('loginPage').classList.add('hidden');
     $('mainPage').classList.remove('hidden');
-    $('userInfo').textContent = username;
-    $('currentUsername').value = username;
+    $('userInfo').textContent = status.username;
+    $('currentUsername').value = status.username;
+    // local：只有帳號密碼登入者能改密碼；account：分頁內至少有一張卡片可用
+    const allowed = { local: !status.sso, account: !status.sso || can('admin') };
+    $$('[data-perm]').forEach(el => { el.hidden = !(allowed[el.dataset.perm] ?? can(el.dataset.perm)); });
+    // 沒有上傳權限的人在第一個分頁只看得到歷史紀錄
+    document.querySelector('[data-tab="upload"]').textContent = can('upload') ? '📤 上傳資料' : '🗂️ 歷史紀錄';
 }
 
 $('loginForm').addEventListener('submit', async event => {
@@ -101,6 +121,10 @@ function showTab(name) {
     $$('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${name}`));
     if (name === 'settings') run(loadDeviceReference)();
 }
+function showBatch() {
+    if (can('view_results')) showTab('results');
+    else if (can('view_records')) showTab('records');
+}
 $$('.tab').forEach(tab => tab.addEventListener('click', () => showTab(tab.dataset.tab)));
 
 // ---------------- 上傳與歷史 ----------------
@@ -133,7 +157,7 @@ async function uploadFile(file) {
         currentBatch = data.uploadBatch;
         await loadHistory();
         await Promise.all([loadResults(), loadRecords()]);
-        showTab('results');
+        showBatch();
         toast(data.message);
     } catch (error) {
         setMessage('uploadMessage', `上傳失敗：${error.message}`, 'error');
@@ -165,12 +189,13 @@ $('historyList').addEventListener('click', run(async e => {
     currentBatch = item.dataset.batch;
     renderHistory();
     await Promise.all([loadResults(), loadRecords()]);
-    showTab('results');
+    showBatch();
 }));
 
 // ---------------- 績效結果 ----------------
 const MEDALS = ['🥇', '🥈', '🥉'];
 async function loadResults() {
+    if (!can('view_results')) return;
     const results = currentBatch ? await api(`/api/results/${currentBatch}`) : [];
     const sum = key => results.reduce((total, r) => total + (r[key] || 0), 0);
     const stats = [
@@ -193,15 +218,16 @@ async function loadResults() {
             <td class="num">${(r.total_hours || 0).toFixed(1)}</td>
             <td class="num">${(r.avg_complexity || 0).toFixed(1)}</td>
             <td class="num">${esc(r.high_complexity_count)}</td>
-            <td class="num"><strong>${esc(r.bonus_ratio)}%</strong></td>
+            ${can('view_bonus') ? `<td class="num"><strong>${esc(r.bonus_ratio)}%</strong></td>
             <td class="num">${esc(r.ticket_only_ratio)}%</td>
-            <td class="num ${diffClass}">${r.ratio_diff > 0 ? '+' : ''}${esc(r.ratio_diff)}%</td>
+            <td class="num ${diffClass}">${r.ratio_diff > 0 ? '+' : ''}${esc(r.ratio_diff)}%</td>` : ''}
         </tr>`;
-    }).join('') || '<tr><td colspan="10" class="empty">尚無資料，請先上傳維護記錄單</td></tr>';
+    }).join('') || `<tr><td colspan="${can('view_bonus') ? 10 : 7}" class="empty">尚無資料，請先上傳維護記錄單</td></tr>`;
 }
 
 // ---------------- 工單明細 ----------------
 async function loadRecords() {
+    if (!can('view_records')) return;
     if (!currentBatch) {
         allRecords = [];
     } else {
@@ -399,7 +425,7 @@ async function recalculate() {
     await putWeights('/api/complexity-weights', complexity);
     await api(`/api/recalculate/${currentBatch}`, { method: 'POST' });
     await Promise.all([loadResults(), loadRecords()]);
-    showTab('results');
+    showBatch();
     toast('已重新計算');
 }
 
@@ -604,7 +630,7 @@ async function sjdcImport() {
         currentBatch = data.uploadBatch;
         await loadHistory();
         await Promise.all([loadResults(), loadRecords()]);
-        showTab('results');
+        showBatch();
         toast(data.message);
     } catch (error) {
         setMessage('sjdcMessage', `匯入失敗：${error.message}`, 'error');
@@ -667,13 +693,68 @@ async function faviconReset() {
     setMessage('faviconMessage', '已還原預設', 'success');
 }
 
+// ---------------- M365 使用者與權限 ----------------
+let users = [];
+$('permList').innerHTML = Object.entries(PERMISSION_LABELS).map(([key, label]) =>
+    `<label class="check"><input type="checkbox" value="${key}"${key.startsWith('view_') && key !== 'view_bonus' ? ' checked' : ''}> ${label}</label>`).join('');
+
+async function loadUsers() {
+    const data = await api('/api/users');
+    users = data.users;
+    $('ssoStatus').textContent = data.ssoEnabled
+        ? '名單內的人通過 M365 驗證後直接登入。Cloudflare Access 政策也要允許同一個 Email。'
+        : 'M365 登入尚未啟用（伺服器未設定 Cloudflare Access），名單可先建立。';
+    $('usersList').innerHTML = users.map(u => `
+        <tr>
+            <td>${esc(u.email)}</td>
+            <td>${esc(u.permissions.map(p => PERMISSION_LABELS[p] || p).join('、') || '僅能登入')}</td>
+            <td class="num">
+                <button type="button" class="btn btn-sm" data-edit-user="${esc(u.email)}">編輯</button>
+                <button type="button" class="btn btn-sm btn-danger" data-delete-user="${esc(u.email)}">移除</button>
+            </td>
+        </tr>`).join('') || '<tr><td colspan="3" class="empty">尚未加入任何人</td></tr>';
+}
+
+$('userForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+        const permissions = $$('#permList input:checked').map(c => c.value);
+        await api('/api/users', { method: 'PUT', body: { email: $('userEmail').value, permissions } });
+        $('userForm').reset();
+        await loadUsers();
+        setMessage('userMessage', '已儲存', 'success');
+    } catch (error) {
+        setMessage('userMessage', error.message, 'error');
+    }
+});
+
+$('usersList').addEventListener('click', run(async e => {
+    const edit = e.target.closest('[data-edit-user]');
+    if (edit) {
+        const user = users.find(u => u.email === edit.dataset.editUser);
+        $('userEmail').value = user.email;
+        $$('#permList input').forEach(c => { c.checked = user.permissions.includes(c.value); });
+        setMessage('userMessage', '修改後按「儲存使用者」', 'info');
+        return;
+    }
+    const remove = e.target.closest('[data-delete-user]');
+    if (!remove || !confirm(`確定要移除 ${remove.dataset.deleteUser}？`)) return;
+    await api(`/api/users/${encodeURIComponent(remove.dataset.deleteUser)}`, { method: 'DELETE' });
+    await loadUsers();
+}));
+
 // ---------------- 按鈕動作 ----------------
 const actions = {
     'favicon-reset': faviconReset,
     'sjdc-test': () => sjdcTest(),
     'sjdc-remove': sjdcRemove,
     'sjdc-import': sjdcImport,
-    'logout': async () => { await api('/api/logout', { method: 'POST' }); location.reload(); },
+    'logout': async () => {
+        // M365 登入要連 Cloudflare Access 一起登出
+        if (me.sso) return location.assign('/cdn-cgi/access/logout');
+        await api('/api/logout', { method: 'POST' });
+        location.reload();
+    },
     'recalculate': recalculate,
     'export-report': () => {
         if (!currentBatch) throw new Error('請先上傳資料');
@@ -706,10 +787,18 @@ document.addEventListener('click', run(async e => {
 // ---------------- 啟動 ----------------
 const init = run(async () => {
     const status = await api('/api/auth/status');
-    if (!status.authenticated) return showLogin();
-    showMain(status.username);
+    if (!status.authenticated) {
+        if (status.unauthorizedEmail) {
+            setMessage('loginMessage', `${status.unauthorizedEmail} 尚未授權使用本系統，請聯絡管理員`, 'error');
+        }
+        return showLogin();
+    }
+    showMain(status);
     // 各項設定分開處理錯誤，任一項失敗都不能讓歷史紀錄和結果跟著不載入
-    await Promise.all([loadWeights, loadKeywords, reloadDevices, setupSjdc].map(load => run(load)()));
+    const loaders = [loadWeights, loadKeywords, reloadDevices];
+    if (can('upload')) loaders.push(setupSjdc);
+    if (can('admin')) loaders.push(loadUsers);
+    await Promise.all(loaders.map(load => run(load)()));
     currentBatch = (await api('/api/latest-batch')).batch;
     await loadHistory();
     await Promise.all([loadResults(), loadRecords()]);
